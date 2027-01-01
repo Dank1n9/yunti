@@ -174,7 +174,8 @@ node test/smoke.mjs
 - 操作：通过、拒绝、撤销、重新待审、编辑（改昵称、状态、联系方式、授权房间、设备指纹、留言、备注）、删除。
 - 授权房间写成逗号分隔的列表（如 `office, home`），`*` 表示全部房间；通过时如果没填，默认只授权申请时的那个房间。
 - 改了之后对**下一次连接**生效；已经连着的会话不会被打断。
-- Registry 的申请数据（联系方式、留言、设备信息）在 Durable Object 里是 AES-256-GCM 加密存的，密钥由 `ADMIN_KEY` 派生；存储里只有密文。换 `ADMIN_KEY` 会导致旧数据解不开，换之前先备份或清空。
+- Registry 的申请数据（联系方式、留言、设备信息）在 Durable Object 里是 AES-256-GCM 加密存的，密钥由 `ADMIN_KEY` 派生；存储里只有密文。
+- 换 `ADMIN_KEY` 的正确姿势：先给 Worker 临时加一个 `OLD_ADMIN_KEY` secret（填旧口令）→ 再把 `ADMIN_KEY` 改成新口令 → 随便发一个管理请求（比如 `GET /api/admin/list`），Registry 会用旧口令解一次并用新口令重新加密落盘 → 确认数据还在后删掉 `OLD_ADMIN_KEY`。直接换而不走这一步，旧数据会解不开。
 
 ## 边界与注意事项
 
