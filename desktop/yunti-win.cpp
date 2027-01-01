@@ -32,16 +32,19 @@ enum {
 
 // 自绘控件的点击 id
 enum {
-    ID_TAB0 = 1, ID_TAB1, ID_TAB2, ID_TAB3,
+    ID_TAB0 = 1, ID_TAB1, ID_TAB2, ID_TAB3, ID_TAB4,
     ID_APPLY = 10, ID_STATUS, ID_ADMIN, ID_CLEAR, ID_AUTO,
     ID_AGENT_BTN = 20, ID_CONN_BTN, ID_FWD_BTN,
     ID_ALLOW0 = 30, ID_ALLOW1, ID_ALLOW2,
     ID_P2P0 = 40, ID_P2P1, ID_P2P2,
     ID_PROTO0 = 50, ID_PROTO1,
+    ID_GAME_HOST = 60, ID_GAME_JOIN,
+    ID_GAME_CHIP0 = 70,
     // 原生 EDIT 控件 id
     ED_SERVER = 400, ED_ROOM, ED_KEY, ED_CONTACT, ED_LABEL, ED_NOTE,
     ED_AGENT_NAME, ED_ALLOW_EXTRA, ED_TARGET, ED_SOCKS, ED_HTTP,
     ED_FWD_AGENT, ED_FWD_LISTEN, ED_FWD_TARGET, ED_RESULT, ED_LOG,
+    ED_GAME_PORTS, ED_GAME_HOST,
 };
 
 HINSTANCE g_hinst = nullptr;
@@ -108,14 +111,52 @@ struct Hot { int id; R r; bool enabled; int tab; };
 static HWND g_eServer = nullptr, g_eRoom = nullptr, g_eKey = nullptr, g_eContact = nullptr, g_eLabel = nullptr, g_eNote = nullptr;
 static HWND g_eAgentName = nullptr, g_eAllowExtra = nullptr, g_eTarget = nullptr, g_eSocks = nullptr, g_eHttp = nullptr;
 static HWND g_eFwdAgent = nullptr, g_eFwdListen = nullptr, g_eFwdTarget = nullptr, g_eResult = nullptr, g_eLog = nullptr;
+static HWND g_eGamePorts = nullptr, g_eGameHost = nullptr;
 static std::vector<HWND> g_allEdits;
 
 static R g_rCard, g_rLogCard;
-static R g_rTab[4], g_rApply, g_rStatus, g_rAdmin, g_rClear, g_rAuto, g_rAgentBtn, g_rConnBtn, g_rFwdBtn;
+static R g_rTab[5], g_rApply, g_rStatus, g_rAdmin, g_rClear, g_rAuto, g_rAgentBtn, g_rConnBtn, g_rFwdBtn;
 static R g_rAllow[3], g_rP2P[3], g_rProto[2];
 static R g_rServer, g_rRoom, g_rKey, g_rContact, g_rLabel, g_rNote, g_rResult, g_rLog;
 static R g_rAgentName, g_rAllowExtra, g_rTarget, g_rSocks, g_rHttp, g_rFwdAgent, g_rFwdListen, g_rFwdTarget;
 static std::vector<Hot> g_hots;
+static R g_rGameChip[8], g_rGamePorts, g_rGameHost, g_rGameHostBtn, g_rGameJoinBtn;
+static std::vector<HANDLE> g_game_procs;
+static bool g_game_run = false;
+static int g_game_idx = 0;
+static std::wstring g_game_hint1, g_game_hint2;
+
+static bool valid_port(const std::wstring& raw);
+static std::vector<std::wstring> split_items(const std::wstring& s);
+
+struct GamePreset { const wchar_t* name; const wchar_t* ports; };
+static const GamePreset GAME_PRESETS[8] = {
+    { L"自定义", L"" },
+    { L"我的世界 Java · 25565 TCP", L"25565:tcp" },
+    { L"我的世界 基岩版 · 19132 UDP", L"19132:udp" },
+    { L"泰拉瑞亚 · 7777 TCP", L"7777:tcp" },
+    { L"星露谷物语 · 24642 UDP", L"24642:udp" },
+    { L"饥荒联机版 · 10999 UDP", L"10999:udp" },
+    { L"幻兽帕鲁 · 8211 UDP", L"8211:udp" },
+    { L"瓦尔海姆 · 2456-2458 UDP", L"2456:udp,2457:udp,2458:udp" },
+};
+struct PortSpec { int port; bool udp; };
+static std::vector<PortSpec> parse_port_specs(const std::wstring& raw) {
+    std::vector<PortSpec> out;
+    for (const auto& item : split_items(raw)) {
+        size_t c = item.find(L':');
+        std::wstring ps = c == std::wstring::npos ? item : item.substr(0, c);
+        std::wstring proto = c == std::wstring::npos ? L"tcp" : item.substr(c + 1);
+        if (!valid_port(ps)) return {};
+        int port = (int)wcstol(ps.c_str(), nullptr, 10);
+        bool udp = false;
+        if (_wcsicmp(proto.c_str(), L"udp") == 0) udp = true;
+        else if (_wcsicmp(proto.c_str(), L"tcp") != 0) return {};
+        out.push_back({ port, udp });
+        if (out.size() > 16) return {};
+    }
+    return out;
+}
 
 static int g_tab = 0;
 static int g_allow_mode = 0, g_p2p_mode = 0, g_fwd_proto = 0;
@@ -235,7 +276,8 @@ struct Config {
     std::wstring agent_name = L"nas", allow_extra;
     std::wstring target = L"nas", socks_port = L"1080", http_port = L"8080";
     std::wstring fwd_agent = L"nas", fwd_listen = L"8080", fwd_target = L"127.0.0.1:80";
-    int allow_mode = 0, p2p_mode = 0, fwd_proto = 0;
+    std::wstring game_ports, game_host = L"nas";
+    int allow_mode = 0, p2p_mode = 0, fwd_proto = 0, game_idx = 0;
 };
 static Config g_cfg;
 
@@ -260,7 +302,9 @@ static void save_config() {
     kv(L"agent_name", g_cfg.agent_name); kv(L"allow_extra", g_cfg.allow_extra);
     kv(L"target", g_cfg.target); kv(L"socks_port", g_cfg.socks_port); kv(L"http_port", g_cfg.http_port);
     kv(L"fwd_agent", g_cfg.fwd_agent); kv(L"fwd_listen", g_cfg.fwd_listen); kv(L"fwd_target", g_cfg.fwd_target);
+    kv(L"game_ports", g_cfg.game_ports); kv(L"game_host", g_cfg.game_host);
     kv(L"allow_mode", std::to_wstring(g_cfg.allow_mode)); kv(L"p2p_mode", std::to_wstring(g_cfg.p2p_mode)); kv(L"fwd_proto", std::to_wstring(g_cfg.fwd_proto));
+    kv(L"game_idx", std::to_wstring(g_cfg.game_idx));
     std::string u = to_utf8(data);
     write_file_bytes(path, u.data(), u.size());
 }
@@ -301,6 +345,9 @@ static void load_config() {
             else if (k == L"fwd_agent") g_cfg.fwd_agent = v;
             else if (k == L"fwd_listen") g_cfg.fwd_listen = v;
             else if (k == L"fwd_target") g_cfg.fwd_target = v;
+            else if (k == L"game_ports") g_cfg.game_ports = v;
+            else if (k == L"game_host") g_cfg.game_host = v;
+            else if (k == L"game_idx") g_cfg.game_idx = (int)wcstol(v.c_str(), nullptr, 10);
             else if (k == L"allow_mode") g_cfg.allow_mode = (int)wcstol(v.c_str(), nullptr, 10);
             else if (k == L"p2p_mode") g_cfg.p2p_mode = (int)wcstol(v.c_str(), nullptr, 10);
             else if (k == L"fwd_proto") g_cfg.fwd_proto = (int)wcstol(v.c_str(), nullptr, 10);
@@ -324,6 +371,9 @@ static void read_fields_from_ui() {
     g_cfg.fwd_agent = trim(get_text(g_eFwdAgent));
     g_cfg.fwd_listen = trim(get_text(g_eFwdListen));
     g_cfg.fwd_target = trim(get_text(g_eFwdTarget));
+    g_cfg.game_ports = trim(get_text(g_eGamePorts));
+    g_cfg.game_host = trim(get_text(g_eGameHost));
+    g_cfg.game_idx = g_game_idx;
     g_cfg.allow_mode = g_allow_mode;
     g_cfg.p2p_mode = g_p2p_mode;
     g_cfg.fwd_proto = g_fwd_proto;
@@ -344,6 +394,9 @@ static void write_fields_to_ui() {
     SetWindowTextW(g_eFwdAgent, g_cfg.fwd_agent.c_str());
     SetWindowTextW(g_eFwdListen, g_cfg.fwd_listen.c_str());
     SetWindowTextW(g_eFwdTarget, g_cfg.fwd_target.c_str());
+    SetWindowTextW(g_eGamePorts, g_cfg.game_ports.c_str());
+    SetWindowTextW(g_eGameHost, g_cfg.game_host.c_str());
+    g_game_idx = g_cfg.game_idx >= 0 && g_cfg.game_idx < 8 ? g_cfg.game_idx : 0;
     g_allow_mode = g_cfg.allow_mode;
     g_p2p_mode = g_cfg.p2p_mode;
     g_fwd_proto = g_cfg.fwd_proto;
@@ -559,10 +612,13 @@ static void append_log(const std::wstring& line) {
 
 // ───────────────────────── 界面状态计算 ─────────────────────────
 
+static void check_game_procs();
+
 static bool running_now() {
     g_agent_run = proc_alive(g_agent_proc, L"跳板");
     g_conn_run = proc_alive(g_conn_proc, L"代理");
     g_fwd_run = proc_alive(g_fwd_proc, L"转发");
+    check_game_procs();
     return false;
 }
 
@@ -582,6 +638,24 @@ static void compute_hints() {
     } else {
         g_fwd_hint = L"";
     }
+    // ⑤ 游戏联机
+    std::wstring gh = trim(get_text(g_eGameHost));
+    if (g_game_run) {
+        auto specs = parse_port_specs(get_text(g_eGamePorts));
+        std::wstring plist;
+        for (size_t i = 0; i < specs.size(); i++) {
+            if (i) plist += L"、";
+            plist += L"127.0.0.1:" + std::to_wstring(specs[i].port) + (specs[i].udp ? L"（UDP）" : L"（TCP）");
+        }
+        g_game_hint1 = L"已连上房主「" + gh + L"」：在游戏里选「直接连接」，填 " + plist;
+        g_game_hint2 = L"每个端口都在后台跑着一条转发；要停就点「停止联机」。";
+    } else if (g_agent_run) {
+        g_game_hint1 = L"房间已开放：你的名字「" + an + L"」，朋友在「游戏联机」页选同一个游戏、名字填「" + an + L"」点加入。";
+        g_game_hint2 = L"朋友连上后在游戏里直接连接 127.0.0.1:<游戏端口>。";
+    } else {
+        g_game_hint1 = L"";
+        g_game_hint2 = L"";
+    }
 }
 
 static bool enabled_of(int id) {
@@ -594,6 +668,8 @@ static bool enabled_of(int id) {
     case ID_AGENT_BTN: return g_agent_run || (room_ok && !trim(get_text(g_eAgentName)).empty());
     case ID_CONN_BTN: return g_conn_run || (room_ok && !trim(get_text(g_eTarget)).empty() && valid_port(get_text(g_eSocks)) && (trim(get_text(g_eHttp)).empty() || valid_port(get_text(g_eHttp))));
     case ID_FWD_BTN: return g_fwd_run || (room_ok && !trim(get_text(g_eFwdAgent)).empty() && valid_port(get_text(g_eFwdListen)) && trim(get_text(g_eFwdTarget)).find(L':') != std::wstring::npos);
+    case ID_GAME_HOST: return g_agent_run || (room_ok && !trim(get_text(g_eAgentName)).empty());
+    case ID_GAME_JOIN: return g_game_run || (room_ok && !trim(get_text(g_eGameHost)).empty() && !parse_port_specs(get_text(g_eGamePorts)).empty());
     default: return true;
     }
 }
@@ -617,9 +693,9 @@ static void layout(HWND hwnd) {
     g_rKey = { S(344), S(58), S(132), S(32) };
 
     // 标签
-    int tw[4] = { 136, 98, 116, 116 };
+    int tw[5] = { 136, 98, 116, 116, 108 };
     int tx = S(20);
-    for (int i = 0; i < 4; i++) {
+    for (int i = 0; i < 5; i++) {
         g_rTab[i] = { tx, S(104), S(tw[i]), S(34) };
         tx += S(tw[i]) + S(8);
     }
@@ -670,6 +746,16 @@ static void layout(HWND hwnd) {
     g_rProto[1] = { cx + S(214), cy + S(184), S(78), S(32) };
     g_rFwdBtn = { cx + S(128), cy + S(228), S(112), S(36) };
 
+    // ⑤ 游戏联机
+    for (int i = 0; i < 8; i++) {
+        int col = i % 4, row = i / 4;
+        g_rGameChip[i] = { cx + col * S(226), cy + S(94 + row * 36), S(220), S(30) };
+    }
+    g_rGamePorts = { cx + S(128), cy + S(172), S(400), S(32) };
+    g_rGameHost = { cx + S(128), cy + S(210), S(220), S(32) };
+    g_rGameHostBtn = { cx + S(128), cy + S(254), S(180), S(36) };
+    g_rGameJoinBtn = { cx + S(322), cy + S(254), S(150), S(36) };
+
     // 日志
     g_rClear = { g_rLogCard.x + g_rLogCard.w - S(16) - S(70), g_rLogCard.y + S(10), S(70), S(28) };
     g_rAuto = { g_rLogCard.x + S(64), g_rLogCard.y + S(12), S(130), S(24) };
@@ -690,10 +776,12 @@ static void layout(HWND hwnd) {
     place(g_eFwdAgent, g_rFwdAgent);
     place(g_eFwdListen, g_rFwdListen);
     place(g_eFwdTarget, g_rFwdTarget);
+    place(g_eGamePorts, g_rGamePorts);
+    place(g_eGameHost, g_rGameHost);
     place(g_eLog, g_rLog);
 
     g_hots.clear();
-    for (int i = 0; i < 4; i++) g_hots.push_back({ ID_TAB0 + i, g_rTab[i], true, -1 });
+    for (int i = 0; i < 5; i++) g_hots.push_back({ ID_TAB0 + i, g_rTab[i], true, -1 });
     g_hots.push_back({ ID_ADMIN, g_rAdmin, true, 0 });
     g_hots.push_back({ ID_APPLY, g_rApply, true, 0 });
     g_hots.push_back({ ID_STATUS, g_rStatus, true, 0 });
@@ -704,6 +792,9 @@ static void layout(HWND hwnd) {
     g_hots.push_back({ ID_PROTO0, g_rProto[0], true, 3 });
     g_hots.push_back({ ID_PROTO0 + 1, g_rProto[1], true, 3 });
     g_hots.push_back({ ID_FWD_BTN, g_rFwdBtn, true, 3 });
+    for (int i = 0; i < 8; i++) g_hots.push_back({ ID_GAME_CHIP0 + i, g_rGameChip[i], true, 4 });
+    g_hots.push_back({ ID_GAME_HOST, g_rGameHostBtn, true, 4 });
+    g_hots.push_back({ ID_GAME_JOIN, g_rGameJoinBtn, true, 4 });
     g_hots.push_back({ ID_CLEAR, g_rClear, true, -1 });
     g_hots.push_back({ ID_AUTO, g_rAuto, true, -1 });
     update_enabled();
@@ -723,6 +814,8 @@ static void show_tab(int tab) {
     ShowWindow(g_eFwdAgent, tab == 3 ? SW_SHOW : SW_HIDE);
     ShowWindow(g_eFwdListen, tab == 3 ? SW_SHOW : SW_HIDE);
     ShowWindow(g_eFwdTarget, tab == 3 ? SW_SHOW : SW_HIDE);
+    ShowWindow(g_eGamePorts, tab == 4 ? SW_SHOW : SW_HIDE);
+    ShowWindow(g_eGameHost, tab == 4 ? SW_SHOW : SW_HIDE);
 }
 
 static Hot* hot_at(int x, int y) {
@@ -834,8 +927,8 @@ static void paint_all(Gdiplus::Graphics& g, int cw, int ch) {
     draw_text(g, L"房间名 + 口令就是门禁，两台电脑要填一样", gF_small, COL_MUTED, (float)S(486), (float)S(58), (float)S(430), (float)S(32), 0, 1);
 
     // 标签胶囊
-    const wchar_t* tabLabels[4] = { L"① 申请与状态", L"② 当跳板", L"③ 访问代理", L"④ 端口转发" };
-    for (int i = 0; i < 4; i++) {
+    const wchar_t* tabLabels[5] = { L"① 申请与状态", L"② 当跳板", L"③ 访问代理", L"④ 端口转发", L"⑤ 游戏联机" };
+    for (int i = 0; i < 5; i++) {
         const R& r = g_rTab[i];
         if (g_tab == i) {
             fill_round(g, (float)r.x, (float)r.y, (float)r.w, (float)r.h, r.h / 2.0f, COL_PINE);
@@ -905,7 +998,7 @@ static void paint_all(Gdiplus::Graphics& g, int cw, int ch) {
             draw_text(g, g_conn_hint1, running ? gF_bold : gF_small, running ? COL_PINE : COL_MUTED, (float)(g_rConnBtn.x), fy + S(274), (float)(g_rCard.w - S(48) - S(116)), (float)S(22), 0, 1);
             draw_text(g, g_conn_hint2, gF_small, COL_MUTED, (float)(g_rConnBtn.x), fy + S(300), (float)(g_rCard.w - S(48) - S(116)), (float)S(22), 0, 1);
         }
-    } else {
+    } else if (g_tab == 3) {
         draw_text(g, L"端口转发：本地一个端口 ↔ 对面主机的一个地址", gF_title, COL_INK, fx, fy, (float)S(700), (float)S(30), 0, 1);
         draw_text(g, L"不想开代理的话用这个：访问本机 127.0.0.1 的某个端口，就等于访问对面那台电脑（agent）眼中的目标地址。", gF_body, COL_INK2, fx, fy + S(40), (float)(g_rCard.w - S(48)), (float)S(22), 0, 1);
         draw_text(g, L"目标名字", gF_body, COL_INK2, fx, fy + S(100), (float)S(110), (float)S(32), 0, 1);
@@ -920,6 +1013,26 @@ static void paint_all(Gdiplus::Graphics& g, int cw, int ch) {
             paint_button(g, g_rFwdBtn, running ? L"停止" : L"启动转发", running ? 1 : 0, enabled_of(ID_FWD_BTN), hover_is(ID_FWD_BTN));
             if (running) draw_text(g, L"● 运行中", gF_bold, COL_OK, (float)(g_rFwdBtn.x + g_rFwdBtn.w + S(14)), (float)g_rFwdBtn.y, (float)S(140), (float)g_rFwdBtn.h, 0, 1);
             draw_text(g, g_fwd_hint, gF_bold, COL_PINE, (float)(g_rFwdBtn.x), fy + S(274), (float)(g_rCard.w - S(48) - S(116)), (float)S(22), 0, 1);
+        }
+    } else {
+        draw_text(g, L"游戏联机：让朋友连进你的游戏房间", gF_title, COL_INK, fx, fy, (float)S(600), (float)S(30), 0, 1);
+        draw_text(g, L"房主：先在游戏里开好房间，点「我是房主 · 开放房间」；朋友：选同一个游戏、填房主名字点「我是朋友 · 加入」，然后在游戏里「直接连接」填 127.0.0.1 和下面的端口。", gF_body, COL_INK2, fx, fy + S(38), (float)(g_rCard.w - S(48)), (float)S(22), 0, 1);
+        draw_text(g, L"适合支持直接填 IP 联机的游戏；靠局域网广播自动刷房间的暂时不支持。", gF_small, COL_MUTED, fx, fy + S(62), (float)(g_rCard.w - S(48)), (float)S(22), 0, 1);
+        for (int i = 0; i < 8; i++) paint_seg(g, g_rGameChip[i], GAME_PRESETS[i].name, g_game_idx == i, hover_is(ID_GAME_CHIP0 + i), true);
+        draw_text(g, L"游戏端口", gF_body, COL_INK2, fx, fy + S(172), (float)S(124), (float)S(32), 0, 1);
+        draw_text(g, L"端口:协议，多个用逗号隔开（如 25565:tcp,19132:udp）", gF_small, COL_MUTED, (float)(g_rGamePorts.x + g_rGamePorts.w + S(12)), fy + S(172), (float)S(360), (float)S(32), 0, 1);
+        draw_text(g, L"房主名字", gF_body, COL_INK2, fx, fy + S(210), (float)S(124), (float)S(32), 0, 1);
+        draw_text(g, L"= 房主那台电脑在 ② 里的名字", gF_small, COL_MUTED, (float)(g_rGameHost.x + g_rGameHost.w + S(12)), fy + S(210), (float)S(360), (float)S(32), 0, 1);
+        {
+            std::wstring an = trim(get_text(g_eAgentName));
+            paint_button(g, g_rGameHostBtn, g_agent_run ? L"我是房主 · 关闭房间" : L"我是房主 · 开放房间", g_agent_run ? 1 : 0, enabled_of(ID_GAME_HOST), hover_is(ID_GAME_HOST));
+            paint_button(g, g_rGameJoinBtn, g_game_run ? L"停止联机" : L"我是朋友 · 加入", g_game_run ? 1 : 0, enabled_of(ID_GAME_JOIN), hover_is(ID_GAME_JOIN));
+            float sx = (float)(g_rGameJoinBtn.x + g_rGameJoinBtn.w + S(14));
+            if (g_agent_run) draw_text(g, L"● 房间开着（名字「" + an + L"」）", gF_bold, COL_OK, sx, (float)g_rGameHostBtn.y, (float)S(320), (float)g_rGameHostBtn.h, 0, 1);
+            else if (g_game_run) draw_text(g, L"● 转发中", gF_bold, COL_OK, sx, (float)g_rGameHostBtn.y, (float)S(320), (float)g_rGameHostBtn.h, 0, 1);
+            bool active = g_agent_run || g_game_run;
+            draw_text(g, g_game_hint1, active ? gF_bold : gF_small, active ? COL_PINE : COL_MUTED, fx, fy + S(304), (float)(g_rCard.w - S(48)), (float)S(22), 0, 1);
+            draw_text(g, g_game_hint2, gF_small, COL_MUTED, fx, fy + S(330), (float)(g_rCard.w - S(48)), (float)S(22), 0, 1);
         }
     }
 
@@ -939,10 +1052,13 @@ static void paint_all(Gdiplus::Graphics& g, int cw, int ch) {
         paint_edit_frame(g, g_rTarget, true);
         paint_edit_frame(g, g_rSocks, true);
         paint_edit_frame(g, g_rHttp, true);
-    } else {
+    } else if (g_tab == 3) {
         paint_edit_frame(g, g_rFwdAgent, true);
         paint_edit_frame(g, g_rFwdListen, true);
         paint_edit_frame(g, g_rFwdTarget, true);
+    } else {
+        paint_edit_frame(g, g_rGamePorts, true);
+        paint_edit_frame(g, g_rGameHost, true);
     }
 
     // ── 日志卡片 ──
@@ -1052,13 +1168,64 @@ static void toggle_fwd() {
     if (!g_fwd_proc) append_log(L"[转发] 启动失败");
 }
 
+static void check_game_procs() {
+    for (size_t i = 0; i < g_game_procs.size();) {
+        HANDLE h = g_game_procs[i];
+        if (WaitForSingleObject(h, 0) == WAIT_TIMEOUT) { i++; continue; }
+        DWORD code = 0;
+        GetExitCodeProcess(h, &code);
+        CloseHandle(h);
+        g_game_procs.erase(g_game_procs.begin() + i);
+        if (g_hwnd) PostMessageW(g_hwnd, WM_APP_LOG, 0, (LPARAM)new LogMsg{ L"游戏", L"一条转发的进程退出了（代码 " + std::to_wstring((int)code) + L"）" });
+    }
+    g_game_run = !g_game_procs.empty();
+}
+
+static void stop_game_procs() {
+    for (HANDLE h : g_game_procs) { TerminateProcess(h, 0); WaitForSingleObject(h, 2000); CloseHandle(h); }
+    g_game_procs.clear();
+    g_game_run = false;
+    if (g_hwnd) PostMessageW(g_hwnd, WM_APP_LOG, 0, (LPARAM)new LogMsg{ L"游戏", L"已停止全部游戏转发" });
+}
+
+static void toggle_game_join() {
+    check_game_procs();
+    if (!g_game_procs.empty()) { stop_game_procs(); return; }
+    read_fields_from_ui();
+    if (!valid_room(g_cfg.room) || g_cfg.game_host.empty()) return;
+    auto specs = parse_port_specs(g_cfg.game_ports);
+    if (specs.empty()) {
+        append_log(L"[游戏] 端口格式不对：写成 25565:tcp 或 24642:udp，多个用逗号隔开");
+        return;
+    }
+    save_config();
+    for (const auto& sp : specs) {
+        std::vector<std::wstring> args;
+        push_room_key_args(args);
+        args.push_back(L"--to"); args.push_back(g_cfg.game_host);
+        args.push_back(L"--listen"); args.push_back(L"127.0.0.1:" + std::to_wstring(sp.port));
+        args.push_back(L"--target"); args.push_back(L"127.0.0.1:" + std::to_wstring(sp.port));
+        args.push_back(L"--proto"); args.push_back(sp.udp ? L"udp" : L"tcp");
+        push_server_args(args);
+        HANDLE h = spawn_long(L"forward", args, L"游戏");
+        if (h) g_game_procs.push_back(h);
+        else append_log(L"[游戏] 转发 " + std::to_wstring(sp.port) + L" 启动失败");
+    }
+    g_game_run = !g_game_procs.empty();
+}
+
 static void update_fp();
 
 static void do_action(int id) {
-    if (id >= ID_TAB0 && id <= ID_TAB3) {
+    if (id >= ID_TAB0 && id <= ID_TAB4) {
         show_tab(id - ID_TAB0);
         if (id == ID_TAB0) update_fp();
         SetFocus(g_hwnd);
+        return;
+    }
+    if (id >= ID_GAME_CHIP0 && id < ID_GAME_CHIP0 + 8) {
+        g_game_idx = id - ID_GAME_CHIP0;
+        if (g_game_idx > 0) SetWindowTextW(g_eGamePorts, GAME_PRESETS[g_game_idx].ports);
         return;
     }
     switch (id) {
@@ -1070,6 +1237,8 @@ static void do_action(int id) {
     case ID_AGENT_BTN: toggle_agent(); running_now(); compute_hints(); break;
     case ID_CONN_BTN: toggle_conn(); running_now(); compute_hints(); break;
     case ID_FWD_BTN: toggle_fwd(); running_now(); compute_hints(); break;
+    case ID_GAME_HOST: toggle_agent(); running_now(); compute_hints(); break;
+    case ID_GAME_JOIN: toggle_game_join(); running_now(); compute_hints(); break;
     case ID_ALLOW0: case ID_ALLOW1: case ID_ALLOW2: g_allow_mode = id - ID_ALLOW0; break;
     case ID_P2P0: case ID_P2P1: case ID_P2P2: g_p2p_mode = id - ID_P2P0; break;
     case ID_PROTO0: case ID_PROTO1: g_fwd_proto = id - ID_PROTO0; break;
@@ -1169,6 +1338,8 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         g_eFwdAgent = mk_edit(ED_FWD_AGENT, 3, false);
         g_eFwdListen = mk_edit(ED_FWD_LISTEN, 3, false);
         g_eFwdTarget = mk_edit(ED_FWD_TARGET, 3, false);
+        g_eGamePorts = mk_edit(ED_GAME_PORTS, 4, false);
+        g_eGameHost = mk_edit(ED_GAME_HOST, 4, false);
         g_eLog = mk_edit(ED_LOG, -1, true);
 
         write_fields_to_ui();
@@ -1214,11 +1385,12 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     case WM_TIMER: {
         static std::wstring prevHint1, prevHint2, prevAH, prevFH;
         static bool prevRun[3] = { false, false, false };
-        std::wstring old1 = g_conn_hint1, old2 = g_conn_hint2, oldA = g_agent_hint, oldF = g_fwd_hint;
+        std::wstring old1 = g_conn_hint1, old2 = g_conn_hint2, oldA = g_agent_hint, oldF = g_fwd_hint, oldG1 = g_game_hint1, oldG2 = g_game_hint2;
         bool oldRun[3] = { g_agent_run, g_conn_run, g_fwd_run };
+        bool oldGameRun = g_game_run;
         running_now();
         compute_hints();
-        bool changed = old1 != g_conn_hint1 || old2 != g_conn_hint2 || oldA != g_agent_hint || oldF != g_fwd_hint ||
+        bool changed = old1 != g_conn_hint1 || old2 != g_conn_hint2 || oldA != g_agent_hint || oldF != g_fwd_hint || oldG1 != g_game_hint1 || oldG2 != g_game_hint2 || oldGameRun != g_game_run ||
             oldRun[0] != g_agent_run || oldRun[1] != g_conn_run || oldRun[2] != g_fwd_run;
         if (changed) {
             update_enabled();
@@ -1284,7 +1456,7 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     case WM_COMMAND: {
         int id = LOWORD(wp);
         int code = HIWORD(wp);
-        if (id >= ED_SERVER && id <= ED_LOG) {
+        if (id >= ED_SERVER && id <= ED_GAME_HOST) {
             if (code == EN_CHANGE) {
                 update_enabled();
                 InvalidateRect(hwnd, nullptr, FALSE);
@@ -1333,7 +1505,7 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     case WM_CTLCOLORSTATIC: {
         HDC hdc = (HDC)wp;
         HWND h = (HWND)lp;
-        if (h == g_eLog || h == g_eResult || h == g_eContact || h == g_eLabel || h == g_eNote || h == g_eAgentName || h == g_eAllowExtra || h == g_eTarget || h == g_eSocks || h == g_eHttp || h == g_eFwdAgent || h == g_eFwdListen || h == g_eFwdTarget || h == g_eServer || h == g_eRoom || h == g_eKey) {
+        if (h == g_eLog || h == g_eResult || h == g_eContact || h == g_eLabel || h == g_eNote || h == g_eAgentName || h == g_eAllowExtra || h == g_eTarget || h == g_eSocks || h == g_eHttp || h == g_eFwdAgent || h == g_eFwdListen || h == g_eFwdTarget || h == g_eServer || h == g_eRoom || h == g_eKey || h == g_eGamePorts || h == g_eGameHost) {
             SetTextColor(hdc, RGB(0x1b, 0x20, 0x1c));
             SetBkColor(hdc, RGB(0xff, 0xfd, 0xf7));
             static HBRUSH br = nullptr;
@@ -1383,6 +1555,8 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         for (HANDLE* h : { &g_agent_proc, &g_conn_proc, &g_fwd_proc }) {
             if (*h) { TerminateProcess(*h, 0); WaitForSingleObject(*h, 1000); CloseHandle(*h); *h = nullptr; }
         }
+        for (HANDLE h : g_game_procs) { TerminateProcess(h, 0); WaitForSingleObject(h, 1000); CloseHandle(h); }
+        g_game_procs.clear();
         PostQuitMessage(0);
         return 0;
     }
