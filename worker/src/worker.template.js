@@ -215,11 +215,14 @@ function b64UrlToBytes(s) {
   return regB64Dec(b);
 }
 
-async function registryCryptoKey(env) {
-  const admin = env.ADMIN_KEY || '';
+async function registryCryptoKeyFor(admin) {
   if (!admin) return null;
   const digest = await crypto.subtle.digest('SHA-256', TE.encode('yunti/registry/v1\n' + admin));
   return crypto.subtle.importKey('raw', digest, 'AES-GCM', false, ['encrypt', 'decrypt']);
+}
+
+async function registryCryptoKey(env) {
+  return registryCryptoKeyFor(env.ADMIN_KEY || '');
 }
 
 export class Registry {
@@ -239,16 +242,30 @@ export class Registry {
       return this.db;
     }
     if (stored.enc === 1) {
+      let plain = null;
+      let migrated = false;
       const key = await registryCryptoKey(this.env);
-      if (!key) throw new Error('Registry 数据是加密的，但服务端没有配置 ADMIN_KEY，解不开');
-      let plain;
-      try {
-        plain = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: regB64Dec(stored.iv) }, key, regB64Dec(stored.data));
-      } catch {
-        throw new Error('Registry 数据解密失败：ADMIN_KEY 可能被换过');
+      if (key) {
+        try {
+          plain = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: regB64Dec(stored.iv) }, key, regB64Dec(stored.data));
+        } catch { plain = null; }
+      }
+      // 换 ADMIN_KEY 的过渡：临时配了 OLD_ADMIN_KEY 就先用它解开，再用新口令重新加密存回去
+      if (plain === null && this.env.OLD_ADMIN_KEY) {
+        const oldKey = await registryCryptoKeyFor(this.env.OLD_ADMIN_KEY);
+        if (oldKey) {
+          try {
+            plain = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: regB64Dec(stored.iv) }, oldKey, regB64Dec(stored.data));
+            migrated = plain !== null;
+          } catch { plain = null; }
+        }
+      }
+      if (plain === null) {
+        throw new Error(this.env.ADMIN_KEY ? 'Registry 数据解密失败：ADMIN_KEY 可能被换过（可用 OLD_ADMIN_KEY 临时迁移）' : 'Registry 数据是加密的，但服务端没有配置 ADMIN_KEY，解不开');
       }
       this.db = JSON.parse(TD.decode(plain));
       this.storageEncrypted = true;
+      if (migrated && key) await this.save(); // 用新 ADMIN_KEY 重新加密落盘
     } else {
       this.db = stored; // 旧的明文格式，下次保存时自动转成密文
       this.storageEncrypted = false;
