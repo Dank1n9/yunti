@@ -3,7 +3,7 @@ import { RoomClient } from './signaling.js';
 import { P2PLink } from './p2p.js';
 import { Stream } from './stream.js';
 import { F, PROTO, encodeOpen, encodePing, encodePong, decodeFrame } from './mux.js';
-import { log, describeError } from './util.js';
+import { log, describeError, sleep } from './util.js';
 import { openBroadcast } from './broadcast.js';
 
 /**
@@ -55,7 +55,13 @@ export class Connector extends EventEmitter {
     rc.on('signal', (from, data) => this.onSignal(from, data));
     rc.on('frame', (src, frame) => this.onEnvelope(this.relayLink(src), src, frame));
     rc.on('broadcast', (fromId, blob) => this.onBroadcast(fromId, blob));
-    await rc.connect();
+    for (let attempt = 1; ; attempt++) {
+      try { await rc.connect(); break; } catch (e) {
+        if (e.status === 400 || e.status === 403 || attempt >= 3) throw e;
+        log(`连不上信令，${attempt} 秒后重试（${describeError(e)}）`);
+        await sleep(700 * attempt);
+      }
+    }
     // 首次连上之后的鉴权失败（比如用着用着被管理员撤销了）打一行日志
     rc.on('fatal', (e) => log(`✗ ${describeError(e)}`));
   }
