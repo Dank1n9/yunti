@@ -136,8 +136,10 @@ export class RoomClient extends EventEmitter {
         this.peers.clear();
         this.stopPing();
         failConnect(new Error('无法连接信令服务器'));
-        if (hadId) this.emit('down');
-        if (!this.closedByUser && this.autoReconnect) this.scheduleReconnect();
+        if (hadId) {
+          this.emit('down');
+          if (!this.closedByUser && this.autoReconnect) this.scheduleReconnect();
+        }
       });
     }).finally(() => {
       this.connecting = null;
