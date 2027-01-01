@@ -32,6 +32,10 @@ export class Agent extends EventEmitter {
     this.peersRtc = new Map(); // peerId → P2PLink
     this.pendingCands = new Map(); // peerId → [{cand, mid, at}]
     this.pingSeq = 1;
+    this.pingSent = new Map();
+    this.rttP2p = null;
+    this.rttRelay = null;
+    this.latTimer = null;
     this.closed = false;
   }
 
@@ -54,6 +58,37 @@ export class Agent extends EventEmitter {
       }
     }
     rc.on('fatal', (e) => log(`✗ ${describeError(e)}`));
+    this.startLatencyTimer();
+  }
+
+  // 延迟监测：每 3 秒经中继给房间里的对端打 PING，并输出 [延迟] 行（GUI 顶部显示）；P2P 延迟由 startPing 测
+  startLatencyTimer() {
+    if (this.latTimer) return;
+    const tick = () => {
+      const rc = this.roomClient;
+      if (rc && rc.connected && rc.peers && rc.peers.size) {
+        let n = 0;
+        for (const p of rc.peers.values()) {
+          if (n++ >= 3) break;
+          const seq = this.pingSeq++;
+          if (this.pingSeq > 1e9) this.pingSeq = 1;
+          this.pingSent.set(seq, Date.now());
+          rc.sendFrame(p.id, encodePing(seq));
+        }
+        if (this.pingSent.size > 64) {
+          const oldest = this.pingSent.keys().next().value;
+          this.pingSent.delete(oldest);
+        }
+      } else {
+        this.rttRelay = null;
+      }
+      const parts = [];
+      if (this.rttP2p != null) parts.push(`P2P ${Math.round(this.rttP2p)}ms`);
+      if (this.rttRelay != null) parts.push(`中继 ${Math.round(this.rttRelay)}ms`);
+      if (parts.length) log(`[延迟] ${parts.join(' · ')}`);
+    };
+    tick();
+    this.latTimer = setInterval(tick, 3000);
   }
 
   onBroadcast(fromId, blob) {
@@ -82,6 +117,9 @@ export class Agent extends EventEmitter {
     this.abortAll();
     for (const id of [...this.peersRtc.keys()]) this.closeRtc(id);
     this.pendingCands.clear();
+    this.rttP2p = null;
+    this.rttRelay = null;
+    this.pingSent.clear();
   }
 
   onPeerLeave(p) {
@@ -118,6 +156,7 @@ export class Agent extends EventEmitter {
         if (this.peersRtc.get(from.id) === rtc) {
           this.peersRtc.delete(from.id);
           this.abortPeerStreams(from.id, 'p2p');
+          this.rttP2p = null;
         }
       });
       rtc.on('message', (buf) => this.onP2PEnvelope(rtc, buf));
@@ -180,13 +219,19 @@ export class Agent extends EventEmitter {
 
   startPing(rtc) {
     const link = this.p2pLink(rtc);
-    const timer = setInterval(() => {
-      if (rtc.closed || rtc.state !== 'open') {
-        clearInterval(timer);
-        return;
+    const send = () => {
+      if (rtc.closed || rtc.state !== 'open') return;
+      const seq = this.pingSeq++;
+      if (this.pingSeq > 1e9) this.pingSeq = 1;
+      this.pingSent.set(seq, Date.now());
+      if (this.pingSent.size > 64) {
+        const oldest = this.pingSent.keys().next().value;
+        this.pingSent.delete(oldest);
       }
-      try { link.send(encodePing(this.pingSeq++)); } catch {}
-    }, 5000);
+      try { link.send(encodePing(seq)); } catch {}
+    };
+    send();
+    const timer = setInterval(send, 5000);
     rtc.on('closed', () => clearInterval(timer));
   }
 
@@ -219,6 +264,16 @@ export class Agent extends EventEmitter {
       case F.PING:
         link.send(encodePong(f.sid));
         break;
+      case F.PONG: {
+        const sent = this.pingSent.get(f.sid);
+        if (sent !== undefined) {
+          const ms = Date.now() - sent;
+          this.pingSent.delete(f.sid);
+          if (link.kind === 'p2p') this.rttP2p = ms;
+          else this.rttRelay = ms;
+        }
+        break;
+      }
       default:
         break;
     }
@@ -422,6 +477,10 @@ export class Agent extends EventEmitter {
 
   stop() {
     this.closed = true;
+    if (this.latTimer) {
+      clearInterval(this.latTimer);
+      this.latTimer = null;
+    }
     this.resetSessions();
     if (this.roomClient) this.roomClient.close();
   }
