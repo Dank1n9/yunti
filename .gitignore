@@ -5,5 +5,7 @@ shots/
 *.log
 .dev.vars
 .admin-key*
-.DS_Store
-Thumbs.db
+desktop/build/
+desktop/dist/
+desktop/assets/runtime.zip
+desktop/test-gui.ps1
