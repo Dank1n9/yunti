@@ -98,6 +98,7 @@ yunti doctor
 - 单个 `yunti-desktop.exe`（约 39MB），双击就能用；界面是 C++ Win32 自绘（纸张色 + 松绿配色、圆角卡片、胶囊按钮），适配 Per-Monitor DPI。
 - 五个页签：申请与状态 / 当跳板 / 访问代理 / 端口转发 / 游戏联机。填好顶部房间名，第一次先申请，通过后点「启动」即可，日志实时显示。
 - 「游戏联机」页带常见游戏端口预设（我的世界 Java/基岩、泰拉瑞亚、星露谷、饥荒、幻兽帕鲁、瓦尔海姆），房主一键「开放房间」，朋友填房主名字一键「加入」，自动为预设端口各开一条 TCP/UDP 转发。
+- 顶部实时延迟：两端每 3 秒互相 PING，同时测 P2P 直连与 Cloudflare 中继两条路的往返延迟，显示成 `延迟 P2P xxms · 中继 xxms`（CLI 日志里是 `[延迟]` 行）。
 - 内核内嵌了 CLI 运行时（node.exe + cli 打进 exe 资源，首启解压到 `%LOCALAPPDATA%\yunti-desktop\runtime`），P2P / 中继 / UDP / 广播与 CLI 一致。
 - 编译方式见 [desktop/README.md](desktop/README.md)。
 
