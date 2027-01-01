@@ -89,16 +89,24 @@ export function httpBase(server) {
 
 async function postJson(server, apiPath, payload, timeoutMs = 10000) {
   const url = httpBase(server) + apiPath;
-  let res;
-  try {
-    res = await fetch(url, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify(payload),
-      signal: AbortSignal.timeout(timeoutMs),
-    });
-  } catch (e) {
-    throw new Error(`连不上信令服务（${url}）：${e && e.message ? e.message : e}`);
+  let res = null;
+  let lastErr = null;
+  for (let attempt = 1; attempt <= 3; attempt++) {
+    try {
+      res = await fetch(url, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify(payload),
+        signal: AbortSignal.timeout(timeoutMs),
+      });
+      break;
+    } catch (e) {
+      lastErr = e;
+      if (attempt < 3) await new Promise((r) => setTimeout(r, 600 * attempt));
+    }
+  }
+  if (!res) {
+    throw new Error(`连不上信令服务（${url}）：${lastErr && lastErr.message ? lastErr.message : lastErr}`);
   }
   let data = null;
   try { data = await res.json(); } catch {}
