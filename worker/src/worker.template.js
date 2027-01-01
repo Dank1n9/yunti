@@ -209,6 +209,12 @@ function regB64Dec(b64) {
   return u8;
 }
 
+function b64UrlToBytes(s) {
+  let b = String(s).replace(/-/g, '+').replace(/_/g, '/');
+  b += '='.repeat((4 - (b.length % 4)) % 4);
+  return regB64Dec(b);
+}
+
 async function registryCryptoKey(env) {
   const admin = env.ADMIN_KEY || '';
   if (!admin) return null;
@@ -556,6 +562,9 @@ export class Room {
 
   fetch(request) {
     const url = new URL(request.url);
+    if (url.pathname === '/admin-broadcast' && request.method === 'POST') {
+      return this.adminBroadcast(request);
+    }
     if (url.pathname !== '/ws') {
       return new Response('yunti room endpoint is /ws', { status: 404 });
     }
@@ -714,6 +723,23 @@ export class Room {
       this.demoDropPeer(me.id);
       if (!me.quiet) this.broadcast({ type: 'leave', id: me.id, name: me.name }, me.id);
     }
+  }
+
+  /** 管理面板发来的广播：把密文帧 [255][0] + blob 发给房间里所有活跃连接（Worker 鉴权后才会调到这里） */
+  async adminBroadcast(request) {
+    const bytes = new Uint8Array(await request.arrayBuffer());
+    if (bytes.length < 1 || bytes.length > 512 * 1024) return json({ ok: false, error: '广播内容太大（最多 512KB）' }, 413);
+    const frame = new Uint8Array(2 + bytes.length);
+    frame[0] = 255;
+    frame[1] = 0; // 0 = 管理面板（不是某个 peer）
+    frame.set(bytes, 2);
+    let count = 0;
+    for (const w of this.ctx.getWebSockets()) {
+      const a = this.attachment(w);
+      if (!a || !a.id) continue;
+      try { w.send(frame); count++; } catch {}
+    }
+    return json({ ok: true, count });
   }
 
   // ───────── 内置测试地址 demo（模拟第二人）：dst=0 的帧都归它 ─────────
@@ -954,6 +980,26 @@ export default {
       if (!a.ok) return json({ error: a.error }, a.status);
       const res = await registryFetch(env, '/admin/list', { method: 'GET' });
       return new Response(res.body, { status: res.status, headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' } });
+    }
+    if (path === '/api/admin/broadcast') {
+      const a = checkAdmin(request, env);
+      if (!a.ok) return json({ error: a.error }, a.status);
+      if (request.method !== 'POST') return json({ error: '请用 POST' }, 405);
+      let body;
+      try { body = await request.json(); } catch { return json({ error: 'JSON 解析失败' }, 400); }
+      const tag = String(body.roomTag || '');
+      if (!/^[0-9a-f]{64}$/.test(tag)) return json({ error: '房间标识不对' }, 400);
+      let bytes;
+      try { bytes = b64UrlToBytes(String(body.blob || '')); } catch { return json({ error: '广播内容解码失败' }, 400); }
+      if (!bytes.length || bytes.length > 512 * 1024) return json({ error: '广播内容太大（最多 512KB）' }, 400);
+      const res = await env.ROOM.get(env.ROOM.idFromName(tag)).fetch('https://room/admin-broadcast', {
+        method: 'POST',
+        headers: { 'content-type': 'application/octet-stream' },
+        body: bytes,
+      });
+      const j = await res.json();
+      if (!j.ok) return json(j, res.status);
+      return json({ ok: true, count: j.count });
     }
     if (path === '/api/admin/decision' || path === '/api/admin/update' || path === '/api/admin/delete') {
       const a = checkAdmin(request, env);
