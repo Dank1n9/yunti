@@ -8,7 +8,7 @@ import { Stream } from './stream.js';
 import { createPolicy } from './policy.js';
 import { bridgeTcp } from './bridge.js';
 import { F, PROTO, encodeOpenOk, encodeOpenErr, encodePing, encodePong, decodeFrame } from './mux.js';
-import { log, warn, describeError, parseTarget, fmtTarget, dbg } from './util.js';
+import { log, warn, describeError, parseTarget, fmtTarget, dbg, sleep } from './util.js';
 import { openBroadcast } from './broadcast.js';
 
 /**
@@ -46,7 +46,13 @@ export class Agent extends EventEmitter {
     rc.on('signal', (from, data) => this.onSignal(from, data));
     rc.on('frame', (src, frame) => this.onEnvelope(this.relayLink(src), src, frame));
     rc.on('broadcast', (fromId, blob) => this.onBroadcast(fromId, blob));
-    await rc.connect();
+    for (let attempt = 1; ; attempt++) {
+      try { await rc.connect(); break; } catch (e) {
+        if (e.status === 400 || e.status === 403 || attempt >= 3) throw e;
+        log(`连不上信令，${attempt} 秒后重试（${describeError(e)}）`);
+        await sleep(700 * attempt);
+      }
+    }
     rc.on('fatal', (e) => log(`✗ ${describeError(e)}`));
   }
 
