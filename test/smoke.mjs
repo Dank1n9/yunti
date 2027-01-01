@@ -691,6 +691,32 @@ try {
     check(bc2.code === 0, `大广播命令失败：${bc2.out}`);
     await waitLog(bcListen, /【广播】站长：广播测广播测/, 6000);
     console.log('  ✔ 广播 · 约 15KB 的中文广播也能送达');
+
+    // 管理面板用的广播接口：管理员提交加密好的 blob + roomTag
+    const roomTag = crypto.createHash('sha256').update(`yunti/v1\n${ROOM}\n`).digest('hex');
+    const pblob = sealBroadcast({ room: ROOM, key: '', text: '面板广播测试', from: '管理员' });
+    const pRes = await fetch(HTTP_BASE + '/api/admin/broadcast', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-admin-key': ADMIN_KEY },
+      body: JSON.stringify({ roomTag, blob: pblob.toString('base64url') }),
+    });
+    const pData = await pRes.json().catch(() => null);
+    check(pRes.status === 200 && pData?.ok && pData.count >= 2, `管理面板广播失败：${JSON.stringify(pData)}`);
+    await waitLog(agent, /【广播】管理员：面板广播测试/, 6000);
+    await waitLog(bcListen, /【广播】管理员：面板广播测试/, 6000);
+    console.log(`  ✔ 广播 · 管理面板接口（${pData.count} 个在线连接收到，同样加密）`);
+
+    const badKey = await fetch(HTTP_BASE + '/api/admin/broadcast', { method: 'POST', headers: { 'content-type': 'application/json', 'x-admin-key': 'nope' }, body: '{}' });
+    check(badKey.status === 401, `管理广播没校验口令：${badKey.status}`);
+    const emptyTag = crypto.createHash('sha256').update('yunti/v1\nno-such-room-xyz\n').digest('hex');
+    const eBlob = sealBroadcast({ room: 'no-such-room-xyz', key: '', text: 'x', from: 'a' });
+    const eRes = await fetch(HTTP_BASE + '/api/admin/broadcast', {
+      method: 'POST', headers: { 'content-type': 'application/json', 'x-admin-key': ADMIN_KEY },
+      body: JSON.stringify({ roomTag: emptyTag, blob: eBlob.toString('base64url') }),
+    });
+    const eData = await eRes.json();
+    check(eRes.status === 200 && eData.count === 0, `空房间广播应返回 0：${JSON.stringify(eData)}`);
+    console.log('  ✔ 广播 · 管理接口校验口令；空房间返回 0 个连接');
     stopProc(bcListen);
   }
 
