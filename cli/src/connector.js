@@ -39,7 +39,10 @@ export class Connector extends EventEmitter {
     this.pingTimer = null;
     this.pingSeq = 1;
     this.pingSent = new Map();
-    this.rttMs = null;
+    this.rttMs = null; // P2P 往返延迟（旧字段，仍保留）
+    this.rttP2p = null;
+    this.rttRelay = null;
+    this.latTimer = null;
     this.waiters = new Set();
     this.closed = false;
   }
@@ -81,6 +84,7 @@ export class Connector extends EventEmitter {
     this.resetPeerState();
     log(`已连上信令 · 房间「${this.room}」· 本端「${info.name}」(id ${info.id})`);
     this.refreshTarget();
+    this.startLatencyTimer();
   }
 
   onDown() {
@@ -92,6 +96,37 @@ export class Connector extends EventEmitter {
     this.closeRtc();
     this.abortAll();
     this.targetId = null;
+    this.rttP2p = null;
+    this.rttRelay = null;
+    this.rttMs = null;
+  }
+
+  // 延迟监测：每 3 秒给对端打一条中继 PING，并把当前测到的 P2P / 中继延迟打一行日志（GUI 会解析这行显示在顶部）
+  startLatencyTimer() {
+    if (this.latTimer) return;
+    const tick = () => {
+      const rc = this.roomClient;
+      if (rc && rc.connected && this.targetId !== null && (this.isDemo || this.targetOnline())) {
+        const seq = this.pingSeq++;
+        if (this.pingSeq > 1e9) this.pingSeq = 1;
+        this.pingSent.set(seq, Date.now());
+        if (this.pingSent.size > 48) {
+          const oldest = this.pingSent.keys().next().value;
+          this.pingSent.delete(oldest);
+        }
+        rc.sendFrame(this.targetId, encodePing(seq));
+      }
+      this.reportLatency();
+    };
+    tick();
+    this.latTimer = setInterval(tick, 3000);
+  }
+
+  reportLatency() {
+    const parts = [];
+    if (this.rttP2p != null) parts.push(`P2P ${Math.round(this.rttP2p)}ms`);
+    if (this.rttRelay != null) parts.push(`中继 ${Math.round(this.rttRelay)}ms`);
+    if (parts.length) log(`[延迟] ${parts.join(' · ')}`);
   }
 
   refreshTarget() {
@@ -218,6 +253,7 @@ export class Connector extends EventEmitter {
     }
     this.stopPing();
     this.rttMs = null;
+    this.rttP2p = null;
     this.abortAll('p2p');
     if (wasOpen) log('P2P 断开，新连接改走中继');
     else if (this.retryCount === 0) log('P2P 没连上，先走中继（之后自动再试）');
@@ -267,8 +303,7 @@ export class Connector extends EventEmitter {
 
   startPing(rtc) {
     this.stopPing();
-    this.pingSeq = 1;
-    this.pingSent.clear();
+    this.rttP2p = null;
     this.rttMs = null;
     const link = this.p2pLink(rtc);
     const send = () => {
@@ -290,7 +325,6 @@ export class Connector extends EventEmitter {
       clearInterval(this.pingTimer);
       this.pingTimer = null;
     }
-    this.pingSent.clear();
   }
 
   closeRtc() {
@@ -341,9 +375,15 @@ export class Connector extends EventEmitter {
         break;
       case F.PONG: {
         const sent = this.pingSent.get(f.sid);
-        if (sent) {
-          this.rttMs = Date.now() - sent;
+        if (sent !== undefined) {
+          const ms = Date.now() - sent;
           this.pingSent.delete(f.sid);
+          if (link.kind === 'p2p') {
+            this.rttP2p = ms;
+            this.rttMs = ms;
+          } else {
+            this.rttRelay = ms;
+          }
         }
         break;
       }
@@ -464,6 +504,10 @@ export class Connector extends EventEmitter {
 
   stop() {
     this.closed = true;
+    if (this.latTimer) {
+      clearInterval(this.latTimer);
+      this.latTimer = null;
+    }
     this.closeRtc();
     this.abortAll();
     if (this.roomClient) this.roomClient.close();
