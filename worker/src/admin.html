@@ -1,0 +1,439 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>云梯 yunti · 管理面板</title>
+<meta name="theme-color" content="#f6f3ea">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%232f6b4f'/%3E%3Ctext x='32' y='45' font-size='38' text-anchor='middle' fill='%23f6f3ea' font-family='serif'%3E梯%3C/text%3E%3C/svg%3E">
+<style>
+  :root {
+    --paper: #f6f3ea;
+    --surface: #fffdf7;
+    --surface-soft: #f1ecdf;
+    --ink: #1b201c;
+    --ink-2: #4d564f;
+    --ink-3: #7b837b;
+    --line: rgba(28, 46, 34, .11);
+    --line-strong: rgba(28, 46, 34, .22);
+    --pine: #2f6b4f;
+    --pine-deep: #1f4c37;
+    --pine-container: #dbead8;
+    --pine-soft: #eaf2e4;
+    --serif: "Noto Serif SC", "Source Han Serif SC", "Songti SC", STSong, "SimSun", serif;
+    --sans: Roboto, "Helvetica Neue", "PingFang SC", "Microsoft YaHei", Arial, sans-serif;
+    --mono: "JetBrains Mono", "Cascadia Mono", "SFMono-Regular", Consolas, "Liberation Mono", monospace;
+    --shadow-1: 0 1px 2px rgba(24, 40, 28, .05), 0 6px 18px -8px rgba(24, 40, 28, .12);
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; color: var(--ink); font-family: var(--serif); font-size: 15px; line-height: 1.7;
+    background-color: var(--paper);
+    background-image: radial-gradient(rgba(31, 76, 55, .055) 0.8px, transparent 0.8px);
+    background-size: 24px 24px;
+    -webkit-font-smoothing: antialiased;
+  }
+  a { color: inherit; }
+  ::selection { background: var(--pine-container); }
+  .wrap { width: min(980px, 100% - 32px); margin: 0 auto; }
+  [hidden] { display: none !important; }
+
+  .top { position: sticky; top: 0; z-index: 10; background: rgba(246, 243, 234, .9); backdrop-filter: blur(10px); border-bottom: 1px solid var(--line); }
+  .top-in { height: 56px; display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+  .brand { display: inline-flex; align-items: center; gap: 10px; text-decoration: none; }
+  .brand .seal { width: 28px; height: 28px; border-radius: 7px; background: var(--pine); color: var(--paper); font-size: 17px; display: inline-flex; align-items: center; justify-content: center; transform: rotate(-3deg); }
+  .brand b { font-size: 18px; font-weight: 600; letter-spacing: .06em; }
+  .brand small { font-family: var(--sans); font-size: 12.5px; color: var(--ink-3); }
+  .top-right { display: flex; align-items: center; gap: 8px; }
+
+  .btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; padding: 10px 18px; border-radius: 999px; border: 1px solid transparent; font-family: var(--sans); font-size: 14px; font-weight: 500; line-height: 1; cursor: pointer; background: transparent; color: var(--ink); white-space: nowrap; }
+  .btn:active { transform: scale(.98); }
+  .btn.primary { background: var(--pine); color: #fff; }
+  .btn.primary:hover { background: var(--pine-deep); }
+  .btn.ghost { border-color: var(--line-strong); color: var(--ink-2); }
+  .btn.ghost:hover { background: rgba(47, 107, 79, .07); }
+  .btn.outline { border-color: var(--line-strong); color: var(--ink); }
+  .btn.outline:hover { background: var(--pine-soft); color: var(--pine-deep); }
+  .btn.danger { color: #8a3d33; border-color: rgba(138, 61, 51, .32); }
+  .btn.danger:hover { background: #f5e7e3; }
+  .btn.small { padding: 6px 12px; font-size: 12.5px; }
+
+  main { padding: 26px 0 64px; }
+
+  /* 登录 */
+  .login { max-width: 470px; margin: 9vh auto 0; padding: 28px 28px 24px; background: var(--surface); border: 1px solid var(--line); border-radius: 24px; box-shadow: var(--shadow-1); }
+  .login h1 { margin: 0 0 6px; font-size: 26px; letter-spacing: .04em; }
+  .login p { margin: 0; color: var(--ink-2); font-size: 14.5px; line-height: 1.85; }
+  .login code { font-family: var(--mono); font-size: .86em; background: var(--surface-soft); border-radius: 6px; padding: 1px 6px; }
+  .login-row { display: flex; gap: 8px; margin-top: 18px; }
+  .login-msg { margin-top: 12px; color: #8a3d33; font-family: var(--sans); font-size: 13px; min-height: 1.4em; }
+
+  input, select { font-family: var(--sans); font-size: 14px; color: var(--ink); background: #fffdf7; border: 1px solid var(--line-strong); border-radius: 12px; padding: 10px 12px; outline: none; width: 100%; min-width: 0; }
+  input:focus, select:focus { border-color: var(--pine); box-shadow: 0 0 0 3px rgba(47, 107, 79, .15); }
+  input[name="fingerprint"] { font-family: var(--mono); font-size: 12.5px; }
+
+  /* 统计 */
+  .stats { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 10px; margin-bottom: 14px; }
+  .stat { text-align: left; background: var(--surface); border: 1px solid var(--line); border-radius: 16px; padding: 12px 14px 10px; cursor: pointer; font-family: inherit; color: var(--ink); }
+  .stat b { display: block; font-family: var(--mono); font-size: 24px; font-weight: 600; line-height: 1.4; }
+  .stat span { font-family: var(--sans); font-size: 12px; color: var(--ink-2); }
+  .stat:hover { border-color: var(--line-strong); }
+  .stat.active { border-color: var(--pine); background: var(--pine-soft); }
+
+  /* 申请卡片 */
+  .app { background: var(--surface); border: 1px solid var(--line); border-radius: 20px; padding: 16px 18px 14px; margin-bottom: 12px; box-shadow: var(--shadow-1); }
+  .app-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; }
+  .app-title { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-width: 0; }
+  .app-title strong { font-size: 18px; letter-spacing: .02em; word-break: break-all; }
+  .app-title .id { font-family: var(--mono); font-size: 12px; color: var(--ink-3); }
+  .badge { font-family: var(--sans); font-size: 12px; border-radius: 999px; padding: 3px 10px; white-space: nowrap; line-height: 1.6; }
+  .st-pending { background: #f4ead0; color: #7a5c12; }
+  .st-approved { background: var(--pine-container); color: var(--pine-deep); }
+  .st-rejected { background: #f0dfdb; color: #8a3d33; }
+  .st-revoked { background: #e7e3da; color: #6a655b; }
+  .app-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+  .app-body { margin-top: 10px; border-top: 1px dashed var(--line); padding-top: 8px; }
+  .kv { display: grid; grid-template-columns: 82px minmax(0, 1fr); gap: 10px; padding: 3px 0; font-size: 14px; line-height: 1.75; }
+  .kv > span:first-child { font-family: var(--sans); font-size: 12.5px; color: var(--ink-3); padding-top: 2px; }
+  .kv code { font-family: var(--mono); font-size: 12.5px; word-break: break-all; background: var(--surface-soft); padding: 1px 6px; border-radius: 6px; }
+  .muted { color: var(--ink-3); font-family: var(--sans); font-size: 12.5px; }
+  .chip { display: inline-block; font-family: var(--mono); font-size: 12px; color: var(--pine-deep); background: var(--pine-soft); border-radius: 999px; padding: 2px 10px; margin: 1px 2px 1px 0; }
+
+  .edit { margin-top: 12px; border-top: 1px dashed var(--line); padding-top: 12px; display: grid; gap: 10px; }
+  .edit .row { display: grid; gap: 5px; }
+  .edit label { font-family: var(--sans); font-size: 12.5px; color: var(--ink-2); }
+  .edit label code { font-family: var(--mono); background: var(--surface-soft); padding: 0 4px; border-radius: 4px; }
+  .edit .cols { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 10px; }
+  .edit .actions { display: flex; gap: 8px; padding-top: 2px; }
+  .empty { padding: 36px 20px; text-align: center; color: var(--ink-3); font-size: 14.5px; background: var(--surface); border: 1px dashed var(--line-strong); border-radius: 20px; }
+
+  .toast { position: fixed; left: 50%; bottom: 26px; transform: translateX(-50%) translateY(8px); background: var(--ink); color: var(--paper); padding: 9px 18px; border-radius: 999px; font-family: var(--sans); font-size: 13px; z-index: 50; opacity: 0; transition: opacity .2s ease, transform .2s ease; pointer-events: none; max-width: 90vw; }
+  .toast.show { opacity: .94; transform: translateX(-50%) translateY(0); }
+
+  footer { border-top: 1px solid var(--line); padding: 22px 0 36px; font-family: var(--sans); font-size: 12.5px; color: var(--ink-2); }
+  .foot-in { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px 20px; }
+  footer a { color: var(--ink-2); text-decoration: underline; text-decoration-color: var(--line-strong); text-underline-offset: 3px; }
+  footer a:hover { color: var(--pine-deep); }
+
+  @media (max-width: 720px) {
+    .stats { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+    .edit .cols { grid-template-columns: minmax(0, 1fr); }
+    .kv { grid-template-columns: minmax(0, 1fr); gap: 2px; }
+    .brand small { display: none; }
+  }
+</style>
+</head>
+<body>
+
+<header class="top">
+  <div class="wrap top-in">
+    <a class="brand" href="/">
+      <span class="seal" aria-hidden="true">梯</span>
+      <b>云梯</b><small>管理面板</small>
+    </a>
+    <div class="top-right">
+      <button id="btn-refresh" class="btn ghost small" type="button" hidden>刷新</button>
+      <button id="btn-logout" class="btn ghost small" type="button" hidden>退出</button>
+    </div>
+  </div>
+</header>
+
+<main class="wrap">
+  <section id="login" class="login">
+    <h1>管理口令</h1>
+    <p>输入管理员口令（部署时设的 <code>ADMIN_KEY</code>）。只存在这个标签页里，关掉页面就没。<br>申请数据在 Durable Object 里是用这把口令派生的密钥加密存的，换口令前先备份。</p>
+    <form id="login-form" class="login-row" autocomplete="off">
+      <input id="key" type="password" placeholder="管理员口令" aria-label="管理员口令" required autocomplete="off">
+      <button class="btn primary" type="submit">进入</button>
+    </form>
+    <p id="login-msg" class="login-msg" role="status"></p>
+  </section>
+
+  <section id="panel" hidden>
+    <div id="stats" class="stats" role="tablist" aria-label="按状态筛选"></div>
+    <div id="list"></div>
+  </section>
+</main>
+
+<footer>
+  <div class="wrap foot-in">
+    <div><a href="https://copyright.shiorko.dpdns.org" target="_blank" rel="noopener">© 2026 Shiorko. All rights reserved.</a></div>
+    <div><a href="/">← 回介绍页</a></div>
+  </div>
+</footer>
+
+<div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+<script>
+(function () {
+  var $ = function (s) { return document.querySelector(s); };
+  var qs = new URLSearchParams(location.search);
+  if (qs.get('key')) { sessionStorage.setItem('yunti_admin_key', qs.get('key')); history.replaceState(null, '', location.pathname); }
+  var key = sessionStorage.getItem('yunti_admin_key') || '';
+  var state = { apps: [], stats: {}, filter: 'all' };
+  var listEl = $('#list'), loginEl = $('#login'), panelEl = $('#panel'), loginMsg = $('#login-msg');
+
+  function esc(s) {
+    return String(s === undefined || s === null ? '' : s).replace(/[&<>"']/g, function (c) {
+      return ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c];
+    });
+  }
+  function pad(n) { return String(n).padStart(2, '0'); }
+  function fmtTime(ts) {
+    if (!ts) return '—';
+    var d = new Date(ts);
+    return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()) + ' ' + pad(d.getHours()) + ':' + pad(d.getMinutes());
+  }
+  var STATUS_TEXT = { pending: '待审核', approved: '已通过', rejected: '已拒绝', revoked: '已撤销' };
+
+  var toastTimer = null;
+  function toast(text) {
+    var t = $('#toast');
+    t.textContent = text;
+    t.classList.add('show');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(function () { t.classList.remove('show'); }, 2400);
+  }
+
+  async function api(path, body) {
+    var res;
+    try {
+      res = await fetch(path, {
+        method: body ? 'POST' : 'GET',
+        headers: { 'content-type': 'application/json', 'x-admin-key': key },
+        body: body ? JSON.stringify(body) : undefined
+      });
+    } catch (e) {
+      throw new Error('连不上服务：' + (e && e.message ? e.message : e));
+    }
+    var data = null;
+    try { data = await res.json(); } catch (e) {}
+    if (res.status === 401) {
+      var err401 = new Error((data && data.error) || '管理口令不对');
+      err401.auth = true;
+      throw err401;
+    }
+    if (!data) throw new Error('服务返回异常（HTTP ' + res.status + '）');
+    if (data.error) throw new Error(data.error);
+    return data;
+  }
+
+  function showLogin(msg) {
+    panelEl.hidden = true;
+    loginEl.hidden = false;
+    $('#btn-refresh').hidden = true;
+    $('#btn-logout').hidden = true;
+    loginMsg.textContent = msg || '';
+  }
+  function showPanel() {
+    loginEl.hidden = true;
+    panelEl.hidden = false;
+    $('#btn-refresh').hidden = false;
+    $('#btn-logout').hidden = false;
+  }
+
+  async function refresh(silent) {
+    try {
+      var data = await api('/api/admin/list');
+      state.apps = data.apps || [];
+      state.stats = data.stats || {};
+      showPanel();
+      renderStats();
+      renderList();
+    } catch (e) {
+      if (e.auth) {
+        sessionStorage.removeItem('yunti_admin_key');
+        key = '';
+        showLogin(e.message);
+      } else if (!silent) {
+        toast(e.message);
+      }
+    }
+  }
+
+  function renderStats() {
+    var s = state.stats;
+    var items = [['all', '全部'], ['pending', '待审核'], ['approved', '已通过'], ['rejected', '已拒绝'], ['revoked', '已撤销']];
+    $('#stats').innerHTML = items.map(function (it) {
+      var count = it[0] === 'all' ? (s.total || 0) : (s[it[0]] || 0);
+      return '<button type="button" class="stat' + (state.filter === it[0] ? ' active' : '') + '" data-filter="' + it[0] + '"><b>' + count + '</b><span>' + it[1] + '</span></button>';
+    }).join('');
+  }
+
+  function chipRooms(rooms) {
+    if (!rooms || !rooms.length) return '<span class="muted">尚未授权任何房间</span>';
+    return rooms.map(function (r) {
+      return '<span class="chip">' + (r === '*' ? '* · 全部房间' : esc(r)) + '</span>';
+    }).join('');
+  }
+
+  function appCard(a) {
+    var dev = a.device || {};
+    var devLine = [dev.hostname || '—', [dev.platform || '', dev.arch || ''].filter(Boolean).join(' '), dev.release || ''].filter(Boolean).join(' · ');
+    var actions = '';
+    if (a.status === 'pending') {
+      actions += '<button type="button" class="btn primary small" data-act="approved">通过</button><button type="button" class="btn danger small" data-act="rejected">拒绝</button>';
+    }
+    if (a.status === 'approved') actions += '<button type="button" class="btn danger small" data-act="revoked">撤销</button>';
+    if (a.status === 'rejected' || a.status === 'revoked') {
+      actions += '<button type="button" class="btn primary small" data-act="approved">通过</button><button type="button" class="btn ghost small" data-act="pending">重新待审</button>';
+    }
+    actions += '<button type="button" class="btn outline small" data-act="edit">编辑</button><button type="button" class="btn danger small" data-act="delete">删除</button>';
+
+    return '<article class="app" data-id="' + esc(a.id) + '">' +
+      '<div class="app-head">' +
+        '<div class="app-title"><span class="badge st-' + esc(a.status) + '">' + (STATUS_TEXT[a.status] || esc(a.status)) + '</span><strong>' + esc(a.label) + '</strong><span class="id">#' + esc(a.id) + '</span></div>' +
+        '<div class="app-actions">' + actions + '</div>' +
+      '</div>' +
+      '<div class="app-body">' +
+        '<div class="kv"><span>设备指纹</span><div><code>' + esc(a.fingerprint) + '</code></div></div>' +
+        '<div class="kv"><span>授权房间</span><div>' + chipRooms(a.rooms) + ' <span class="muted">申请时想用：' + esc(a.requestedRoom || '—') + '</span></div></div>' +
+        '<div class="kv"><span>联系方式</span><div><code>' + esc(a.contact || '—') + '</code></div></div>' +
+        '<div class="kv"><span>设备</span><div>' + esc(devLine) + (dev.cpu ? ' · ' + esc(dev.cpu) : '') + '</div></div>' +
+        '<div class="kv"><span>申请留言</span><div>' + esc(a.note || '—') + '</div></div>' +
+        '<div class="kv"><span>管理员备注</span><div>' + esc(a.adminNote || '—') + '</div></div>' +
+        '<div class="kv"><span>时间</span><div class="muted">申请 ' + fmtTime(a.createdAt) + ' · 通过 ' + fmtTime(a.approvedAt) + ' · 最近使用 ' + fmtTime(a.lastSeenAt) + (a.lastRoom ? '（' + esc(a.lastRoom) + '）' : '') + '</div></div>' +
+      '</div>' +
+      '<form class="edit" hidden>' +
+        '<div class="cols">' +
+          '<div class="row"><label>设备昵称</label><input name="label" value="' + esc(a.label) + '" maxlength="40"></div>' +
+          '<div class="row"><label>状态</label><select name="status">' + ['pending', 'approved', 'rejected', 'revoked'].map(function (s) {
+            return '<option value="' + s + '"' + (s === a.status ? ' selected' : '') + '>' + STATUS_TEXT[s] + '</option>';
+          }).join('') + '</select></div>' +
+        '</div>' +
+        '<div class="cols">' +
+          '<div class="row"><label>联系方式 / 邮箱</label><input name="contact" value="' + esc(a.contact || '') + '" maxlength="120"></div>' +
+          '<div class="row"><label>授权房间（用逗号分开，填 <code>*</code> 表示全部房间）</label><input name="rooms" value="' + esc((a.rooms || []).join(', ')) + '" placeholder="office, home 或 *"></div>' +
+        '</div>' +
+        '<div class="row"><label>设备指纹（换成另一台机器的指纹就是改绑）</label><input name="fingerprint" value="' + esc(a.fingerprint) + '" spellcheck="false"></div>' +
+        '<div class="cols">' +
+          '<div class="row"><label>申请留言</label><input name="note" value="' + esc(a.note || '') + '" maxlength="300"></div>' +
+          '<div class="row"><label>管理员备注</label><input name="adminNote" value="' + esc(a.adminNote || '') + '" maxlength="300"></div>' +
+        '</div>' +
+        '<div class="actions"><button type="submit" class="btn primary small">保存修改</button><button type="button" class="btn ghost small" data-act="cancel">取消</button></div>' +
+      '</form>' +
+    '</article>';
+  }
+
+  function renderList() {
+    var apps = state.apps.filter(function (a) { return state.filter === 'all' || a.status === state.filter; });
+    if (!apps.length) {
+      listEl.innerHTML = '<div class="empty">' + (state.filter === 'all' ? '这里还没有申请。让用户在各自机器上跑 yunti apply --room <房间>，提交完就会出现在这里。' : '没有这个状态的申请。') + '</div>';
+      return;
+    }
+    listEl.innerHTML = apps.map(appCard).join('');
+  }
+
+  function findApp(id) {
+    for (var i = 0; i < state.apps.length; i++) if (state.apps[i].id === id) return state.apps[i];
+    return null;
+  }
+
+  $('#stats').addEventListener('click', function (e) {
+    var b = e.target.closest('[data-filter]');
+    if (!b) return;
+    state.filter = b.getAttribute('data-filter');
+    renderStats();
+    renderList();
+  });
+
+  listEl.addEventListener('click', async function (e) {
+    var btn = e.target.closest('[data-act]');
+    if (!btn) return;
+    var card = btn.closest('.app');
+    var id = card.getAttribute('data-id');
+    var act = btn.getAttribute('data-act');
+    var app = findApp(id);
+    try {
+      if (act === 'edit') {
+        var f = card.querySelector('.edit');
+        f.hidden = !f.hidden;
+        return;
+      }
+      if (act === 'cancel') {
+        card.querySelector('.edit').hidden = true;
+        return;
+      }
+      if (act === 'delete') {
+        if (!confirm('删除 #' + id + '（' + (app ? app.label : '') + '）的申请？删掉之后那台设备要重新申请。')) return;
+        await api('/api/admin/delete', { id: id });
+        toast('已删除');
+        await refresh(true);
+        return;
+      }
+      if (act === 'approved' || act === 'rejected' || act === 'revoked' || act === 'pending') {
+        await api('/api/admin/decision', { id: id, status: act });
+        toast(act === 'approved' ? '已通过' : act === 'rejected' ? '已拒绝' : act === 'revoked' ? '已撤销' : '已重新置为待审核');
+        await refresh(true);
+        return;
+      }
+    } catch (err) {
+      toast(err.message);
+      if (err.auth) { key = ''; sessionStorage.removeItem('yunti_admin_key'); showLogin(err.message); }
+    }
+  });
+
+  listEl.addEventListener('submit', async function (e) {
+    var form = e.target.closest('.edit');
+    if (!form) return;
+    e.preventDefault();
+    var card = form.closest('.app');
+    var id = card.getAttribute('data-id');
+    var patch = {
+      label: form.elements.label.value.trim(),
+      contact: form.elements.contact.value.trim(),
+      rooms: form.elements.rooms.value.trim(),
+      fingerprint: form.elements.fingerprint.value.trim(),
+      status: form.elements.status.value,
+      note: form.elements.note.value.trim(),
+      adminNote: form.elements.adminNote.value.trim()
+    };
+    try {
+      await api('/api/admin/update', { id: id, patch: patch });
+      toast('已保存');
+      await refresh(true);
+    } catch (err) {
+      toast(err.message);
+      if (err.auth) { key = ''; sessionStorage.removeItem('yunti_admin_key'); showLogin(err.message); }
+    }
+  });
+
+  $('#login-form').addEventListener('submit', async function (e) {
+    e.preventDefault();
+    var v = $('#key').value.trim();
+    if (!v) return;
+    key = v;
+    try {
+      var data = await api('/api/admin/list');
+      sessionStorage.setItem('yunti_admin_key', key);
+      $('#key').value = '';
+      state.apps = data.apps || [];
+      state.stats = data.stats || {};
+      showPanel();
+      renderStats();
+      renderList();
+    } catch (err) {
+      key = '';
+      loginMsg.textContent = err.message;
+    }
+  });
+
+  $('#btn-refresh').addEventListener('click', function () { refresh(); });
+  $('#btn-logout').addEventListener('click', function () {
+    sessionStorage.removeItem('yunti_admin_key');
+    key = '';
+    state.apps = [];
+    showLogin('');
+  });
+
+  setInterval(function () {
+    if (key && !document.hidden && !panelEl.hidden) refresh(true);
+  }, 20000);
+
+  if (key) refresh(true);
+  else showLogin('');
+})();
+</script>
+</body>
+</html>

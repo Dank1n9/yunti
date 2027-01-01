@@ -1,0 +1,478 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>云梯 yunti · 给没有公网 IP 的机器用的小工具</title>
+<meta name="description" content="云梯 yunti：跑在 Cloudflare 上的 P2P 打洞和中转小工具，给没有公网 IP 的机器用。带一个 Node 命令行客户端，能做 SOCKS5 / HTTP 代理、端口转发和中继。">
+<meta name="theme-color" content="#f6f3ea">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%232f6b4f'/%3E%3Ctext x='32' y='45' font-size='38' text-anchor='middle' fill='%23f6f3ea' font-family='serif'%3E梯%3C/text%3E%3C/svg%3E">
+<style>
+  :root {
+    --paper: #f6f3ea;
+    --surface: #fffdf7;
+    --surface-soft: #f1ecdf;
+    --ink: #1b201c;
+    --ink-2: #4d564f;
+    --ink-3: #7b837b;
+    --line: rgba(28, 46, 34, .11);
+    --line-strong: rgba(28, 46, 34, .22);
+    --pine: #2f6b4f;
+    --pine-deep: #1f4c37;
+    --pine-container: #dbead8;
+    --pine-soft: #eaf2e4;
+    --radius: 24px;
+    --shadow-1: 0 1px 2px rgba(24, 40, 28, .05), 0 6px 18px -8px rgba(24, 40, 28, .12);
+    --shadow-2: 0 2px 4px rgba(24, 40, 28, .05), 0 18px 40px -16px rgba(24, 40, 28, .18);
+    --serif: "Noto Serif SC", "Source Han Serif SC", "Songti SC", STSong, "SimSun", serif;
+    --sans: Roboto, "Helvetica Neue", "PingFang SC", "Microsoft YaHei", Arial, sans-serif;
+    --mono: "JetBrains Mono", "Cascadia Mono", "SFMono-Regular", Consolas, "Liberation Mono", monospace;
+  }
+  * { box-sizing: border-box; }
+  html { scroll-behavior: smooth; }
+  @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } * { transition: none !important; animation: none !important; } }
+  body {
+    margin: 0;
+    color: var(--ink);
+    font-family: var(--serif);
+    font-size: 16px;
+    line-height: 1.8;
+    background-color: var(--paper);
+    background-image: radial-gradient(rgba(31, 76, 55, .055) 0.8px, transparent 0.8px);
+    background-size: 24px 24px;
+    -webkit-font-smoothing: antialiased;
+  }
+  a { color: inherit; }
+  ::selection { background: var(--pine-container); }
+
+  .wrap { width: min(1040px, 100% - 40px); margin: 0 auto; }
+
+  /* 顶栏 */
+  .nav { position: sticky; top: 0; z-index: 10; background: rgba(246, 243, 234, .88); backdrop-filter: blur(10px); border-bottom: 1px solid var(--line); }
+  .nav-in { display: flex; align-items: center; justify-content: space-between; gap: 16px; height: 60px; }
+  .brand { display: inline-flex; align-items: center; gap: 10px; text-decoration: none; }
+  .brand .seal-s { width: 28px; height: 28px; border-radius: 7px; background: var(--pine); color: var(--paper); font-size: 17px; display: inline-flex; align-items: center; justify-content: center; transform: rotate(-3deg); }
+  .brand b { font-size: 18px; font-weight: 600; letter-spacing: .06em; }
+  .brand small { font-family: var(--mono); font-size: 12px; color: var(--ink-3); letter-spacing: .04em; }
+  .nav-links { display: flex; align-items: center; gap: 4px; font-family: var(--sans); font-size: 14px; }
+  .nav-links a { text-decoration: none; color: var(--ink-2); padding: 8px 12px; border-radius: 999px; }
+  .nav-links a:hover { color: var(--ink); background: rgba(47, 107, 79, .08); }
+  .nav-links a.gh { color: var(--pine-deep); border: 1px solid var(--line-strong); margin-left: 6px; padding: 7px 14px; }
+  @media (max-width: 620px) { .nav-links a:not(.gh) { display: none; } }
+
+  /* 首屏 */
+  .hero { padding: clamp(44px, 7vw, 88px) 0 clamp(40px, 5vw, 64px); }
+  .hero-grid { display: grid; grid-template-columns: minmax(0, 1.05fr) minmax(0, .95fr); gap: clamp(28px, 5vw, 56px); align-items: center; }
+  @media (max-width: 900px) {
+    .hero-grid { grid-template-columns: 1fr; }
+    .term pre { font-size: 12px; }
+  }
+  .eyebrow { font-family: var(--mono); font-size: 12px; letter-spacing: .12em; color: var(--pine); text-transform: uppercase; margin: 0 0 18px; }
+  h1 { margin: 0; font-size: clamp(64px, 11vw, 112px); line-height: 1.05; font-weight: 700; letter-spacing: .05em; display: flex; align-items: baseline; }
+  h1 .seal { display: inline-flex; align-items: center; justify-content: center; width: 1.55em; height: 1.55em; margin-left: .22em; font-size: .34em; font-weight: 600; background: var(--pine); color: var(--paper); border-radius: .3em; transform: rotate(-4deg); box-shadow: inset 0 0 0 .07em rgba(255, 255, 255, .28), 0 4px 10px -4px rgba(31, 76, 55, .5); }
+  .hero .tagline { margin: 20px 0 0; font-size: clamp(20px, 2.6vw, 27px); line-height: 1.55; font-weight: 600; letter-spacing: .02em; }
+  .hero .lead { margin: 16px 0 0; color: var(--ink-2); font-size: 16px; max-width: 34em; }
+  .hero-cta { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 28px; }
+  .btn { display: inline-flex; align-items: center; gap: 8px; padding: 12px 22px; border-radius: 999px; text-decoration: none; font-family: var(--sans); font-size: 15px; font-weight: 500; line-height: 1; transition: transform .15s ease, background .15s ease, box-shadow .15s ease; }
+  .btn:active { transform: scale(.98); }
+  .btn-primary { background: var(--pine); color: #fff; box-shadow: 0 6px 16px -8px rgba(31, 76, 55, .7); }
+  .btn-primary:hover { background: var(--pine-deep); }
+  .btn-outline { border: 1px solid var(--line-strong); color: var(--ink); }
+  .btn-outline:hover { background: rgba(47, 107, 79, .07); }
+  .btn svg { width: 16px; height: 16px; }
+
+  /* 终端卡片 */
+  .term { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); box-shadow: var(--shadow-2); overflow: hidden; min-width: 0; max-width: 100%; }
+  .term-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 12px 18px; border-bottom: 1px solid var(--line); font-family: var(--mono); font-size: 12px; color: var(--ink-3); }
+  .status { display: inline-flex; align-items: center; gap: 7px; font-family: var(--sans); font-size: 12px; color: var(--ink-2); white-space: nowrap; }
+  .status .dot { width: 8px; height: 8px; border-radius: 50%; background: #b6b3a6; }
+  .status.on .dot { background: #3f9463; box-shadow: 0 0 0 3px rgba(63, 148, 99, .18); }
+  .status.off .dot { background: #b0736a; }
+  .term pre { margin: 0; padding: 16px 18px 20px; font-family: var(--mono); font-size: 12.5px; line-height: 1.85; color: var(--ink-2); overflow-x: auto; white-space: pre; max-width: 100%; }
+  .term .c { color: var(--ink-3); }
+  .term .p { color: var(--pine); user-select: none; }
+  .term .ok { color: var(--pine-deep); }
+  .term .dim { color: var(--ink-3); }
+
+  /* 通用区块 */
+  section { padding: clamp(36px, 5vw, 60px) 0; }
+  .sec-head { margin-bottom: clamp(20px, 3vw, 30px); }
+  .sec-kicker { font-family: var(--mono); font-size: 12px; letter-spacing: .14em; color: var(--pine); margin: 0 0 8px; }
+  h2 { margin: 0; font-size: clamp(28px, 4vw, 38px); line-height: 1.25; font-weight: 700; letter-spacing: .03em; }
+  .sec-lead { margin: 12px 0 0; color: var(--ink-2); max-width: 42em; }
+
+  /* 三张卡片 */
+  .cards { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 18px; }
+  .card { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 26px 26px 22px; box-shadow: var(--shadow-1); display: flex; flex-direction: column; transition: transform .18s ease, box-shadow .18s ease; }
+  .card:hover { transform: translateY(-3px); box-shadow: var(--shadow-2); }
+  .card .num { font-family: var(--mono); font-size: 12px; color: var(--pine); letter-spacing: .1em; }
+  .card h3 { margin: 12px 0 0; font-size: 24px; font-weight: 700; letter-spacing: .04em; }
+  .card p { margin: 12px 0 20px; color: var(--ink-2); font-size: 15px; line-height: 1.85; flex: 1; }
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; }
+  .chip { font-family: var(--mono); font-size: 11.5px; color: var(--pine-deep); background: var(--pine-soft); border-radius: 999px; padding: 4px 10px; white-space: nowrap; }
+  @media (max-width: 860px) { .cards { grid-template-columns: minmax(0, 1fr); } }
+  .card { min-width: 0; }
+
+  /* 原理图 */
+  .diagram { display: grid; grid-template-columns: minmax(150px, 200px) minmax(0, 1fr) minmax(150px, 200px); gap: 14px; align-items: stretch; }
+  .d-node { background: var(--surface); border: 1px solid var(--line); border-radius: 20px; padding: 16px 18px; display: flex; flex-direction: column; justify-content: center; gap: 4px; box-shadow: var(--shadow-1); }
+  .d-node .d-kicker { font-family: var(--sans); font-size: 12px; color: var(--ink-3); }
+  .d-node strong { font-size: 19px; letter-spacing: .02em; }
+  .d-node .d-sub { font-family: var(--sans); font-size: 12.5px; color: var(--ink-2); line-height: 1.6; }
+  .d-lanes { display: flex; flex-direction: column; justify-content: center; gap: 10px; }
+  .d-lane { border-radius: 16px; padding: 11px 16px; display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; font-family: var(--sans); font-size: 13px; line-height: 1.6; color: var(--ink-2); }
+  .d-lane .d-tag { font-family: var(--sans); font-weight: 500; font-size: 13px; white-space: nowrap; }
+  .d-lane-p2p { border: 1.5px dashed rgba(47, 107, 79, .55); background: linear-gradient(90deg, var(--pine-soft), rgba(234, 242, 228, .35)); color: var(--ink); }
+  .d-lane-p2p .d-tag { color: var(--pine-deep); }
+  .d-lane-relay { border: 1px solid var(--line-strong); background: var(--surface); }
+  .d-lane-relay .d-tag { color: var(--ink); }
+  @media (max-width: 760px) {
+    .diagram { grid-template-columns: minmax(0, 1fr); }
+    .d-lanes { order: 2; }
+  }
+
+  .steps { list-style: none; margin: 26px 0 0; padding: 0; display: grid; gap: 12px; counter-reset: step; }
+  .steps li { counter-increment: step; display: grid; grid-template-columns: 34px minmax(0, 1fr); gap: 16px; background: var(--surface); border: 1px solid var(--line); border-radius: 20px; padding: 18px 22px 18px 18px; }
+  .steps li::before { content: counter(step); width: 34px; height: 34px; border-radius: 50%; background: var(--pine-container); color: var(--pine-deep); font-family: var(--mono); font-size: 14px; display: inline-flex; align-items: center; justify-content: center; margin-top: 1px; }
+  .steps h3 { margin: 0 0 4px; font-size: 18px; font-weight: 700; letter-spacing: .03em; }
+  .steps p { margin: 0; color: var(--ink-2); font-size: 15px; line-height: 1.85; }
+  .steps code, .inline-code { font-family: var(--mono); font-size: .88em; background: var(--surface-soft); border-radius: 6px; padding: 2px 6px; }
+  .after-note { margin: 16px 2px 0; color: var(--ink-3); font-size: 14px; }
+
+  /* 代码块 */
+  .code { background: var(--surface); border: 1px solid var(--line); border-radius: 18px; overflow: hidden; box-shadow: var(--shadow-1); min-width: 0; max-width: 100%; }
+  .code + .code { margin-top: 14px; }
+  .code-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 16px 10px 20px; border-bottom: 1px solid var(--line); background: var(--surface-soft); font-family: var(--sans); font-size: 13px; color: var(--ink-2); }
+  .code-head .code-title { display: inline-flex; align-items: center; gap: 8px; }
+  .code-head .code-title::before { content: ""; width: 7px; height: 7px; border-radius: 2px; background: var(--pine); display: inline-block; }
+  .copy { border: 1px solid var(--line-strong); background: var(--surface); color: var(--ink-2); border-radius: 999px; padding: 5px 12px; font-family: var(--sans); font-size: 12px; cursor: pointer; }
+  .copy:hover { background: var(--pine-soft); color: var(--pine-deep); }
+  .code pre { margin: 0; padding: 14px 20px 16px; font-family: var(--mono); font-size: 13px; line-height: 1.85; color: var(--ink); overflow-x: auto; max-width: 100%; }
+  .code pre .c { color: var(--ink-3); }
+  .usage-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 14px; align-items: start; }
+  .usage-grid .code + .code { margin-top: 14px; }
+  @media (max-width: 860px) { .usage-grid { grid-template-columns: minmax(0, 1fr); } }
+
+  .table-wrap { margin-top: 24px; background: var(--surface); border: 1px solid var(--line); border-radius: 20px; overflow-x: auto; box-shadow: var(--shadow-1); }
+  table { border-collapse: collapse; width: 100%; min-width: 620px; font-size: 14.5px; }
+  th { text-align: left; font-family: var(--sans); font-size: 12px; font-weight: 500; letter-spacing: .06em; color: var(--ink-3); padding: 12px 18px; border-bottom: 1px solid var(--line); background: var(--surface-soft); }
+  td { padding: 12px 18px; border-bottom: 1px solid var(--line); vertical-align: top; color: var(--ink-2); line-height: 1.7; font-family: var(--serif); }
+  tr:last-child td { border-bottom: 0; }
+  td:first-child { font-family: var(--mono); font-size: 12.5px; color: var(--pine-deep); white-space: nowrap; }
+  td code { font-family: var(--mono); font-size: .88em; background: var(--surface-soft); border-radius: 6px; padding: 1px 5px; }
+
+  /* 边界 */
+  .caveats { list-style: none; padding: 0; margin: 20px 0 0; display: grid; gap: 10px; max-width: 820px; }
+  .caveats li { position: relative; padding: 12px 18px 12px 40px; background: var(--surface); border: 1px solid var(--line); border-radius: 16px; color: var(--ink-2); font-size: 15px; line-height: 1.8; }
+  .caveats li::before { content: ""; position: absolute; left: 18px; top: 22px; width: 8px; height: 8px; border-radius: 2px; background: var(--pine); transform: rotate(45deg); opacity: .8; }
+  .caveats strong { color: var(--ink); font-weight: 600; }
+
+  /* 页脚 */
+  footer { border-top: 1px solid var(--line); margin-top: clamp(30px, 5vw, 56px); padding: 30px 0 44px; font-family: var(--sans); font-size: 13px; color: var(--ink-2); }
+  .foot-in { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 14px 24px; align-items: baseline; }
+  .foot-in a { color: var(--ink-2); text-decoration: underline; text-decoration-color: var(--line-strong); text-underline-offset: 3px; }
+  .foot-in a:hover { color: var(--pine-deep); }
+  .foot-links { display: flex; flex-wrap: wrap; gap: 6px 18px; }
+  .foot-meta { color: var(--ink-3); }
+</style>
+</head>
+<body>
+
+<header class="nav">
+  <div class="wrap nav-in">
+    <a class="brand" href="#top" aria-label="云梯 yunti 首页">
+      <span class="seal-s" aria-hidden="true">梯</span>
+      <b>云梯</b><small>yunti</small>
+    </a>
+    <nav class="nav-links" aria-label="页面导航">
+      <a href="#three">能干什么</a>
+      <a href="#how">原理</a>
+      <a href="#use">用法</a>
+      <a href="#limits">注意</a>
+      <a class="gh" href="https://github.com/Dank1n9/yunti" target="_blank" rel="noopener">GitHub</a>
+    </nav>
+  </div>
+</header>
+
+<main id="top">
+  <section class="hero">
+    <div class="wrap hero-grid">
+      <div>
+        <p class="eyebrow">Cloudflare Worker · Durable Objects · WebRTC</p>
+        <h1>云梯<span class="seal" aria-hidden="true">梯</span></h1>
+        <p class="tagline">没有公网 IP，<br>也能直连、当跳板、当中继。</p>
+        <p class="lead">在外面想连回家里那台电脑，运营商又不给公网 IP，就写了这个。Cloudflare 上一个 Worker 负责牵线和中转，自己机器上跑一个命令行工具：能直连就直连，直连不上再从 Cloudflare 绕一下。</p>
+        <div class="hero-cta">
+          <a class="btn btn-primary" href="#how">看原理
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg>
+          </a>
+          <a class="btn btn-outline" href="#use">怎么用</a>
+        </div>
+      </div>
+      <div class="term" aria-label="终端里的样子">
+        <div class="term-head">
+          <span>终端 · yunti</span>
+          <span class="status" id="status"><i class="dot" aria-hidden="true"></i><span id="status-text">检查服务…</span></span>
+        </div>
+        <pre><span class="c"># 内网那台机器</span>
+<span class="p">$</span> yunti agent --room office --name nas
+<span class="ok">[20:14:02] 云梯 agent 已上线 · 房间「office」· 名字「nas」(id 1)</span>
+
+<span class="c"># 另一台机器</span>
+<span class="p">$</span> yunti connect --room office --to nas --socks 127.0.0.1:1080
+[20:14:05] 已连上信令 · 房间「office」· 本端「c-9f3a」(id 2)
+[20:14:05] 目标「nas」在线（id 1），尝试 P2P…
+<span class="ok">[20:14:06] P2P 已连通（srflx→srflx）</span>
+[20:14:06] SOCKS5 代理已监听 127.0.0.1:1080
+[20:14:09] [socks] 127.0.0.1:3000（p2p）
+
+<span class="c"># 打不通就自己改走中继</span>
+<span class="dim">[20:15:20] P2P 断开，新连接改走中继</span>
+<span class="dim">[20:15:21] [socks] 10.0.0.8:22（relay）</span></pre>
+      </div>
+    </div>
+  </section>
+
+  <section id="three">
+    <div class="wrap">
+      <div class="sec-head">
+        <h2>能干什么</h2>
+        <p class="sec-lead">内网那台机器跑 <span class="inline-code">agent</span>。要连它的机器跑 <span class="inline-code">connect</span> 或 <span class="inline-code">forward</span>，本地就多出一个代理或者转发的端口。别的都交给 Cloudflare 上的一个 Worker。</p>
+      </div>
+      <div class="cards">
+        <article class="card">
+          <span class="num">01</span>
+          <h3>P2P 直连</h3>
+          <p>两边都在 NAT 后面也行。先各自问一下 STUN，自己在公网上是哪个地址；再通过信令把地址告诉对方，试着用 UDP 打洞。通了以后数据直接在两边之间走，不经过 Cloudflare。</p>
+          <div class="chips">
+            <span class="chip">TCP</span><span class="chip">UDP</span><span class="chip">DTLS / SCTP</span><span class="chip">DataChannel</span>
+          </div>
+        </article>
+        <article class="card">
+          <span class="num">02</span>
+          <h3>跳板</h3>
+          <p>家里那台机器跑 agent，是它主动往外连的，所以不用有公网 IP，也不用去路由器上开端口。外面的人借它连回本机或局域网里的服务，SSH、NAS 后台、数据库都行。默认只让连到它自己，要连别的地址得显式放行。</p>
+          <div class="chips">
+            <span class="chip">SOCKS5</span><span class="chip">HTTP 代理</span><span class="chip">端口转发</span>
+          </div>
+        </article>
+        <article class="card">
+          <span class="num">03</span>
+          <h3>中继</h3>
+          <p>碰上对称 NAT，洞打不通，就改走 Cloudflare。Durable Object 收到一帧，看一眼收件人就直接转给对面，相当于把 Cloudflare 当 TURN 用，省得另外租服务器。</p>
+          <div class="chips">
+            <span class="chip">WebSocket</span><span class="chip">Durable Objects</span><span class="chip">多路复用</span>
+          </div>
+        </article>
+      </div>
+    </div>
+  </section>
+
+  <section id="how">
+    <div class="wrap">
+      <div class="sec-head">
+        <h2>一条连接是怎么走的</h2>
+      </div>
+
+      <div class="diagram" role="img" aria-label="访问方通过 P2P 直连或 Cloudflare 信令与中继连接到内网 agent 的示意图">
+        <div class="d-node">
+          <span class="d-kicker">访问方</span>
+          <strong>yunti connect</strong>
+          <span class="d-sub">SOCKS5 / HTTP / 端口转发</span>
+        </div>
+        <div class="d-lanes">
+          <div class="d-lane d-lane-p2p"><span class="d-tag">① 直连 ⇄</span><span>WebRTC DataChannel，UDP 打洞通了以后不经过 Cloudflare</span></div>
+          <div class="d-lane d-lane-relay"><span class="d-tag">② 走 Cloudflare ⇄</span><span>wss://yunti.shiorko.dpdns.org/ws，信令和中转都走这里</span></div>
+        </div>
+        <div class="d-node">
+          <span class="d-kicker">内网主机（没有公网 IP）</span>
+          <strong>yunti agent</strong>
+          <span class="d-sub">先看能不能连，再替对面去连</span>
+        </div>
+      </div>
+
+      <ol class="steps">
+        <li>
+          <div>
+            <h3>两边进同一个房间</h3>
+            <p>两边都主动连到 <code>wss://yunti.shiorko.dpdns.org/ws</code>，所以谁都不用有公网 IP，也不用开端口。Worker 用「房间名 + 口令」算一个 SHA-256，同一个房间的人落到同一个 Durable Object 里，才能互相看见。</p>
+          </div>
+        </li>
+        <li>
+          <div>
+            <h3>在房间里换地址</h3>
+            <p>访问方发一个 WebRTC offer，SDP 和 ICE 候选用 JSON 通过房间的 WebSocket 转给对方。每一边同时去问 <code>stun.cloudflare.com:3478</code>，自己在公网上是什么 IP 和端口。</p>
+          </div>
+        </li>
+        <li>
+          <div>
+            <h3>能直接连就直连</h3>
+            <p>两边照着对方的候选地址互相发包，把 NAT 上的洞打穿。通了之后建一条 DTLS 加密的 DataChannel，可靠有序，后面所有数据都走这条，Cloudflare 不碰。</p>
+          </div>
+        </li>
+        <li>
+          <div>
+            <h3>打不通就经 Cloudflare 转</h3>
+            <p>超时没通，或者洞打不通（对称 NAT 挺常见的），新连接就走房间的 WebSocket：每个二进制帧前面加 2 个字节写收件人，Durable Object 看一眼就转给对面。两边用同一套帧，<code>OPEN / DATA / CLOSE</code>，一条流就是一条 TCP 连接或者一个 UDP 地址对。</p>
+          </div>
+        </li>
+      </ol>
+      <p class="after-note">SOCKS5（带 UDP ASSOCIATE）、HTTP 代理、端口转发，都是在上面这套流上做的。</p>
+    </div>
+  </section>
+
+  <section id="use">
+    <div class="wrap">
+      <div class="sec-head">
+        <h2>用法</h2>
+        <p class="sec-lead">要 Node.js 20 以上。在 <span class="inline-code">cli/</span> 里 <span class="inline-code">npm install</span>，再 <span class="inline-code">npm link</span>，之后直接敲 <span class="inline-code">yunti</span> 就行。第一次用，先在这台机器上跑一下 <span class="inline-code">yunti apply</span>，留个邮箱和用途，等管理员在 <a href="/admin" style="color:var(--pine-deep)">/admin</a> 点通过。授权跟的是这台机器的指纹，换机器得让管理员改绑。</p>
+      </div>
+
+      <div class="code">
+        <div class="code-head"><span class="code-title">安装</span><button class="copy" type="button" data-copy>复制</button></div>
+        <pre><code>git clone https://github.com/Dank1n9/yunti
+cd yunti/cli &amp;&amp; npm install &amp;&amp; npm link</code></pre>
+      </div>
+
+      <div class="code" style="margin-top:14px">
+        <div class="code-head"><span class="code-title">第一次用：提交申请（等管理员在 /admin 通过）</span><button class="copy" type="button" data-copy>复制</button></div>
+        <pre><code>yunti apply --room office --contact you@example.com --note "家里的 NAS"
+yunti status        <span class="c"># 看审核结果和能用的房间</span></code></pre>
+      </div>
+
+      <div class="usage-grid" style="margin-top:14px">
+        <div>
+          <div class="code">
+            <div class="code-head"><span class="code-title">内网主机：跑 agent（默认只让连本机）</span><button class="copy" type="button" data-copy>复制</button></div>
+            <pre><code>yunti agent --room office --name nas</code></pre>
+          </div>
+          <div class="code">
+            <div class="code-head"><span class="code-title">要连它：本地开 SOCKS5 和 HTTP 代理</span><button class="copy" type="button" data-copy>复制</button></div>
+            <pre><code>yunti connect --room office --to nas \
+  --socks 127.0.0.1:1080 --http 127.0.0.1:8080</code></pre>
+          </div>
+          <div class="code">
+            <div class="code-head"><span class="code-title">也可以只转发一个端口（TCP / UDP）</span><button class="copy" type="button" data-copy>复制</button></div>
+            <pre><code>yunti forward --room office --to nas \
+  --listen 127.0.0.1:8080 --target 127.0.0.1:80
+yunti forward --room office --to nas \
+  --listen 127.0.0.1:5353 --target 1.1.1.1:53 --proto udp</code></pre>
+          </div>
+        </div>
+        <div>
+          <div class="code">
+            <div class="code-head"><span class="code-title">给房间里所有在线连接发广播（端到端加密）</span><button class="copy" type="button" data-copy>复制</button></div>
+            <pre><code>yunti broadcast --room office --message "今晚 10 点维护" --name 站长
+<span class="c"># 正在跑的 agent / connect / forward 会打印：</span>
+<span class="c"># 【广播】站长：今晚 10 点维护</span></code></pre>
+          </div>
+          <div class="code">
+            <div class="code-head"><span class="code-title">试试通不通</span><button class="copy" type="button" data-copy>复制</button></div>
+            <pre><code>curl --socks5-hostname 127.0.0.1:1080 http://127.0.0.1:3000
+curl -x http://127.0.0.1:8080 https://example.com
+curl http://127.0.0.1:8080/
+
+<span class="c"># 加口令：agent 和 connect 都带上 --key</span>
+yunti agent   --room office --key 花瓣落进茶杯
+yunti connect --room office --key 花瓣落进茶杯 --to nas --socks 127.0.0.1:1080</code></pre>
+          </div>
+          <div class="code">
+            <div class="code-head"><span class="code-title">没有第二台机器？连内置测试地址 demo</span><button class="copy" type="button" data-copy>复制</button></div>
+            <pre><code>yunti connect --room office --to demo --socks 127.0.0.1:1080
+curl --socks5-hostname 127.0.0.1:1080 http://demo:80/
+<span class="c"># demo:80 是 HTTP 测试页（还有 /json、/big?mb=4）</span>
+<span class="c"># demo:7 是 TCP 回声；demo:9 是 UDP 回声</span></code></pre>
+          </div>
+          <div class="code">
+            <div class="code-head"><span class="code-title">yunti doctor：看看自己是不是对称 NAT</span><button class="copy" type="button" data-copy>复制</button></div>
+            <pre><code>yunti doctor
+
+<span class="c"># STUN  stun.cloudflare.com:3478
+#   ✔ 公网映射：203.0.113.8:45406
+#   ! 地址相同、端口不同：可能是对称 NAT
+# 信令  wss://yunti.shiorko.dpdns.org/ws
+#   ✔ 服务正常：yunti 0.3.0</span></code></pre>
+          </div>
+        </div>
+      </div>
+
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>参数</th><th>说明</th></tr></thead>
+          <tbody>
+            <tr><td>apply / status</td><td><code>yunti apply --room &lt;房间&gt; --contact &lt;邮箱或别的联系方式&gt; [--note "用途"] [--label 设备名]</code> 提交或更新这台机器的申请；不写 <code>--contact</code> 会问你要，<code>--email</code> 也一样。<code>yunti status</code> 看审核结果和能用的房间。</td></tr>
+            <tr><td>broadcast</td><td><code>yunti broadcast --room &lt;房间&gt; --message "内容" [--key &lt;口令&gt;] [--name 发信人]</code> 给房间里所有在线连接发一条广播；AES-256-GCM 加密，密钥由房间名和口令派生，Cloudflare 只看得到密文。</td></tr>
+            <tr><td>--room &lt;名字&gt;</td><td>房间名，字母、数字、下划线、连字符都行，最长 32 位。两边要写一样。</td></tr>
+            <tr><td>--key &lt;口令&gt;</td><td>房间口令，可填可不填。房间名和口令一起算哈希，口令不一样就进不了同一个房间。</td></tr>
+            <tr><td>--name / --to</td><td>自己在房间里的名字；<code>connect</code> 和 <code>forward</code> 用 <code>--to</code> 指定 agent 的名字。</td></tr>
+            <tr><td>--p2p auto|off|only</td><td>默认 <code>auto</code>：先试直连，等 <code>--p2p-wait</code> 毫秒（默认 2500）没通就走中转。<code>off</code> 只走中转，<code>only</code> 只走直连。</td></tr>
+            <tr><td>--allow-lan / --allow-any / --allow host:port</td><td>agent 允许连哪些目标。默认只放行本机；<code>--allow</code> 可以写多次，支持 <code>host:*</code> 和 <code>*.domain:443</code> 这种写法。</td></tr>
+            <tr><td>--stun / --no-stun</td><td>STUN 服务器，默认 <code>stun:stun.cloudflare.com:3478</code>，可以写多个。</td></tr>
+            <tr><td>--server &lt;url&gt;</td><td>信令和中转的地址，默认 <code>wss://yunti.shiorko.dpdns.org/ws</code>，也可以用环境变量 <code>YUNTI_SERVER</code>。</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+
+  <section id="limits">
+    <div class="wrap">
+      <div class="sec-head">
+        <h2>用之前要知道的</h2>
+      </div>
+      <ul class="caveats">
+        <li><strong>要申请才能用。</strong>每台机器第一次跑 <code>yunti apply</code>，填的邮箱只有管理员看得到。管理面板里可以改房间范围、改绑指纹、撤销或者删掉申请，改完下一次连接生效。删掉 <code>~/.yunti/identity.json</code> 就等于换了台机器，得重新申请。</li>
+        <li><strong>房间名和口令就是门禁。</strong>谁知道了都能进，口令别设太简单。agent 默认只允许连它自己的 127.0.0.1，<code>--allow-any</code> 就是让谁都能拿它当出口，自己看着办。</li>
+        <li><strong>走中转的时候 Cloudflare 能看到内容。</strong>WebSocket 是在 Cloudflare 上解开的。真敏感的东西尽量让它走直连，直连是 DTLS 加密的。</li>
+        <li><strong>免费额度不大。</strong>Workers 免费版一天 10 万次请求，Durable Object 的 WebSocket 每条消息也算一次请求。自己轻量用够，跑得多就看看 5 美元 / 月的付费计划，具体数字以 Cloudflare 文档为准。</li>
+        <li><strong>别当公共代理跑大流量。</strong>Cloudflare 的条款不太喜欢这种做法，自己用没问题。</li>
+        <li><strong>对称 NAT 下打洞会失败。</strong>失败了会自动走中转，一样能用，就是绕一点。<code>yunti doctor</code> 可以粗略看出自己是不是这种网络。</li>
+        <li><strong>不是 VPN。</strong>只给了 SOCKS5（带 UDP）、HTTP 代理和 TCP/UDP 端口转发，没有虚拟网卡，也不接管系统流量。</li>
+      </ul>
+    </div>
+  </section>
+</main>
+
+<footer>
+  <div class="wrap foot-in">
+    <div>
+      <div><a href="https://copyright.shiorko.dpdns.org" target="_blank" rel="noopener">© 2026 Shiorko. All rights reserved.</a></div>
+      <div class="foot-meta">希科 Shiorko · 官方唯一联系邮箱 <a href="mailto:shiorko@qq.com">shiorko@qq.com</a></div>
+    </div>
+    <div class="foot-links">
+      <a href="https://github.com/Dank1n9/yunti" target="_blank" rel="noopener">GitHub 仓库</a>
+      <a href="/admin">管理面板</a>
+      <a href="https://copyright.shiorko.dpdns.org" target="_blank" rel="noopener">版权声明</a>
+      <a href="mailto:shiorko@qq.com">写信</a>
+    </div>
+  </div>
+</footer>
+
+<script>
+  (function () {
+    var st = document.getElementById('status');
+    var tx = document.getElementById('status-text');
+    function set(cls, text) { st.classList.remove('on', 'off'); if (cls) st.classList.add(cls); tx.textContent = text; }
+    try {
+      fetch('/api/health', { signal: AbortSignal.timeout(5000) })
+        .then(function (r) { return r.json(); })
+        .then(function (j) { set('on', '服务在线 · v' + (j.version || '?')); })
+        .catch(function () { set('off', '信令服务未响应'); });
+    } catch (e) { set('off', '信令服务未响应'); }
+
+    document.querySelectorAll('[data-copy]').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        var code = btn.closest('.code').querySelector('code').innerText;
+        var done = function (ok) {
+          btn.textContent = ok ? '已复制' : '复制失败';
+          setTimeout(function () { btn.textContent = '复制'; }, 1600);
+        };
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          navigator.clipboard.writeText(code).then(function () { done(true); }, function () { done(false); });
+        } else { done(false); }
+      });
+    });
+  })();
+</script>
+</body>
+</html>
