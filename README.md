@@ -28,8 +28,9 @@ worker/            Cloudflare Worker + 两个 Durable Object（Room 信令/中�
   wrangler.jsonc
 cli/               Node 命令行工具 yunti
   bin/yunti.js
-  src/…            identity / signaling / p2p / connector / agent / socks / httpproxy / forward …
-test/smoke.mjs     端到端冒烟测试（28 项，含申请/授权流程）
+  src/…            identity / signaling / p2p / connector / agent / socks / httpproxy / forward / broadcast …
+desktop/           Windows 桌面版（C++ Win32 + GDI+ 自绘界面，内嵌 CLI 运行时，单 exe）
+test/smoke.mjs     端到端冒烟测试（42 项）
 ```
 
 ## 快速开始
@@ -89,6 +90,15 @@ yunti doctor
 | `--allow-lan` / `--allow-any` / `--allow host:port` | agent 放行范围。默认仅本机；`--allow` 可重复，支持 `host:*`、`*.domain:443`。 |
 | `--stun <地址>` / `--no-stun` | STUN 服务器，默认 `stun:stun.cloudflare.com:3478`。 |
 | `--server <url>` | 信令 / 中继地址，默认 `wss://yunti.shiorko.dpdns.org/ws`，也可用环境变量 `YUNTI_SERVER`。 |
+
+## 桌面版（Windows）
+
+不想敲命令的话用 `desktop/` 里的图形界面：
+
+- 单个 `yunti-desktop.exe`（约 39MB），双击就能用；界面是 C++ Win32 自绘（纸张色 + 松绿配色、圆角卡片、胶囊按钮），适配 Per-Monitor DPI。
+- 四个页签：申请与状态 / 当跳板 / 访问代理 / 端口转发。填好顶部房间名，第一次先申请，通过后点「启动」即可，日志实时显示。
+- 内核内嵌了 CLI 运行时（node.exe + cli 打进 exe 资源，首启解压到 `%LOCALAPPDATA%\yunti-desktop\runtime`），P2P / 中继 / UDP / 广播与 CLI 一致。
+- 编译方式见 [desktop/README.md](desktop/README.md)。
 
 ## 内置测试地址 demo
 
