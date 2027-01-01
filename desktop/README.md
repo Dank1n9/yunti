@@ -31,5 +31,6 @@ g++ -std=c++17 -O2 -municode -mwindows -static -static-libgcc -static-libstdc++ 
 
 产物是单个 exe，约 39MB，只依赖系统自带的 DLL（comctl32 / gdi32 / gdiplus / user32 / shell32 / kernel32）。
 
+- 顶部有实时延迟徽标：子进程（agent / connect / 游戏转发）每 3 秒互相 PING，同时测 P2P 直连与 Cloudflare 中继的往返延迟，桌面版解析 `[延迟]` 日志行并显示成 `延迟 P2P xxms · 中继 xxms`。
 - 配置文件：`%APPDATA%\yunti-desktop\config.ini`
 - 设备身份：与 CLI 共用 `~/.yunti/identity.json`
