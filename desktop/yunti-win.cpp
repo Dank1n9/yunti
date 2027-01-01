@@ -166,6 +166,8 @@ static bool g_agent_run = false, g_conn_run = false, g_fwd_run = false;
 static std::wstring g_agent_hint, g_conn_hint1, g_conn_hint2, g_fwd_hint, g_fp_text = L"本机设备指纹：还没生成（提交一次申请就会生成）";
 static HWND g_focus_edit = nullptr;
 static int g_hover = 0, g_press = 0;
+static int g_rtt_p2p = -1, g_rtt_relay = -1;
+static ULONGLONG g_rtt_at = 0;
 static HANDLE g_agent_proc = nullptr, g_conn_proc = nullptr, g_fwd_proc = nullptr;
 
 // ───────────────────────── 文本 / 文件小工具 ─────────────────────────
@@ -939,6 +941,20 @@ static void paint_all(Gdiplus::Graphics& g, int cw, int ch) {
         }
     }
 
+    // 延迟徽标（从子进程的 [延迟] 日志行解析，两端都在测：P2P 直连 与 Cloudflare 中继）
+    {
+        bool fresh = g_rtt_at && (GetTickCount64() - g_rtt_at < 15000) && (g_rtt_p2p > 0 || g_rtt_relay > 0);
+        std::wstring txt = L"延迟  ";
+        if (fresh) {
+            bool first = true;
+            if (g_rtt_p2p > 0) { txt += L"P2P " + std::to_wstring(g_rtt_p2p) + L"ms"; first = false; }
+            if (g_rtt_relay > 0) { if (!first) txt += L" · "; txt += L"中继 " + std::to_wstring(g_rtt_relay) + L"ms"; }
+        } else {
+            txt += L"—";
+        }
+        draw_text(g, txt, gF_bold, fresh ? COL_PINE : COL_MUTED, (float)(g_rCard.x + g_rCard.w - S(340)), (float)S(104), (float)S(340), (float)S(34), 2, 1);
+    }
+
     // ── 内容卡片 ──
     fill_round(g, (float)g_rCard.x, (float)g_rCard.y, (float)g_rCard.w, (float)g_rCard.h, (float)S(20), COL_SURFACE);
     stroke_round(g, (float)g_rCard.x + 0.5f, (float)g_rCard.y + 0.5f, (float)g_rCard.w - 1.0f, (float)g_rCard.h - 1.0f, (float)S(20), COL_LINE, 1.0f);
@@ -1392,6 +1408,12 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         compute_hints();
         bool changed = old1 != g_conn_hint1 || old2 != g_conn_hint2 || oldA != g_agent_hint || oldF != g_fwd_hint || oldG1 != g_game_hint1 || oldG2 != g_game_hint2 || oldGameRun != g_game_run ||
             oldRun[0] != g_agent_run || oldRun[1] != g_conn_run || oldRun[2] != g_fwd_run;
+        if (g_rtt_at && GetTickCount64() - g_rtt_at > 15000) {
+            g_rtt_at = 0;
+            g_rtt_p2p = -1;
+            g_rtt_relay = -1;
+            changed = true;
+        }
         if (changed) {
             update_enabled();
             InvalidateRect(hwnd, nullptr, FALSE);
@@ -1473,6 +1495,20 @@ static LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     case WM_APP_LOG: {
         LogMsg* m = (LogMsg*)lp;
         if (m) {
+            size_t pos = m->line.find(L"[延迟]");
+            if (pos != std::wstring::npos) {
+                std::wstring rest = m->line.substr(pos);
+                g_rtt_p2p = -1;
+                size_t p1 = rest.find(L"P2P ");
+                if (p1 != std::wstring::npos) { p1 += 4; int v = _wtoi(rest.c_str() + p1); if (v > 0) g_rtt_p2p = v; }
+                g_rtt_relay = -1;
+                size_t p2 = rest.find(L"中继 ");
+                if (p2 != std::wstring::npos) { p2 += 3; int v = _wtoi(rest.c_str() + p2); if (v > 0) g_rtt_relay = v; }
+                g_rtt_at = GetTickCount64();
+                delete m;
+                InvalidateRect(g_hwnd, nullptr, FALSE);
+                return 0;
+            }
             if (m->tag.empty() && m->line.rfind(L"[", 0) == 0) append_log(m->line);
             else append_log(L"[" + m->tag + L"] " + m->line);
             delete m;
