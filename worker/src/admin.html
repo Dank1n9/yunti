@@ -73,6 +73,17 @@
   input:focus, select:focus { border-color: var(--pine); box-shadow: 0 0 0 3px rgba(47, 107, 79, .15); }
   input[name="fingerprint"] { font-family: var(--mono); font-size: 12.5px; }
 
+  /* 发广播 */
+  .bcard { background: var(--surface); border: 1px solid var(--line); border-radius: 20px; padding: 16px 18px 14px; margin-bottom: 14px; box-shadow: var(--shadow-1); }
+  .bcard h2 { font-size: 19px; margin: 0 0 4px; letter-spacing: .02em; }
+  .bcard .hint { margin: 0 0 10px; color: var(--ink-3); font-family: var(--sans); font-size: 12.5px; line-height: 1.7; }
+  .bform { display: grid; gap: 10px; }
+  .bform .row { display: grid; gap: 5px; }
+  .bform label { font-family: var(--sans); font-size: 12.5px; color: var(--ink-2); }
+  .bform .cols { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 10px; }
+  .bform .actions { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+  @media (max-width: 720px) { .bform .cols { grid-template-columns: minmax(0, 1fr); } }
+
   /* 统计 */
   .stats { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 10px; margin-bottom: 14px; }
   .stat { text-align: left; background: var(--surface); border: 1px solid var(--line); border-radius: 16px; padding: 12px 14px 10px; cursor: pointer; font-family: inherit; color: var(--ink); }
@@ -151,6 +162,24 @@
   </section>
 
   <section id="panel" hidden>
+    <section class="bcard" aria-label="发广播">
+      <h2>发广播</h2>
+      <p class="hint">发给某个房间里当前在线的连接，正在跑的 agent / connect / forward 会直接打印出来。内容在浏览器里用房间口令加密，Cloudflare 只看得到密文；房间里没设口令就空着。</p>
+      <form id="bc-form" class="bform" autocomplete="off">
+        <div class="cols">
+          <div class="row"><label for="bc-room">房间名</label><input id="bc-room" placeholder="office" maxlength="32" required></div>
+          <div class="row"><label for="bc-key">房间口令（没设就留空）</label><input id="bc-key" placeholder="跟 yunti 的 --key 一致"></div>
+        </div>
+        <div class="cols">
+          <div class="row"><label for="bc-from">发信人显示为</label><input id="bc-from" value="管理员" maxlength="24"></div>
+          <div class="row"><label for="bc-msg">内容</label><input id="bc-msg" placeholder="今晚 10 点维护，会断一分钟" maxlength="2000" required></div>
+        </div>
+        <div class="actions">
+          <button type="submit" class="btn primary">发广播</button>
+          <span id="bc-result" class="muted" role="status"></span>
+        </div>
+      </form>
+    </section>
     <div id="stats" class="stats" role="tablist" aria-label="按状态筛选"></div>
     <div id="list"></div>
   </section>
@@ -396,6 +425,55 @@
     } catch (err) {
       toast(err.message);
       if (err.auth) { key = ''; sessionStorage.removeItem('yunti_admin_key'); showLogin(err.message); }
+    }
+  });
+
+  // ── 发广播：跟 cli 的 yunti broadcast 同一套密文格式（AES-256-GCM，密钥由 房间名 + 口令 派生） ──
+  function bytesToB64Url(u8) {
+    let s = '';
+    for (let i = 0; i < u8.length; i += 0x8000) s += String.fromCharCode.apply(null, u8.subarray(i, i + 0x8000));
+    return btoa(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  }
+  async function sha256hex(str) {
+    const d = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(str));
+    return Array.from(new Uint8Array(d)).map(function (b) { return b.toString(16).padStart(2, '0'); }).join('');
+  }
+  async function sealBroadcast(room, key, text, from) {
+    const raw = await crypto.subtle.digest('SHA-256', new TextEncoder().encode('yunti/broadcast/v1\n' + room + '\n' + key));
+    const aes = await crypto.subtle.importKey('raw', raw, 'AES-GCM', false, ['encrypt']);
+    const iv = crypto.getRandomValues(new Uint8Array(12));
+    const plain = new TextEncoder().encode(JSON.stringify({ t: Date.now(), f: from, m: text }));
+    const out = new Uint8Array(await crypto.subtle.encrypt(
+      { name: 'AES-GCM', iv: iv, additionalData: new TextEncoder().encode('yunti/broadcast/v1:' + room) }, aes, plain
+    ));
+    const frame = new Uint8Array(1 + 12 + 16 + (out.length - 16));
+    frame[0] = 1;
+    frame.set(iv, 1);
+    frame.set(out.subarray(out.length - 16), 13);
+    frame.set(out.subarray(0, out.length - 16), 29);
+    return frame;
+  }
+
+  $('#bc-form').addEventListener('submit', async function (e) {
+    e.preventDefault();
+    var result = $('#bc-result');
+    result.textContent = '加密并发送中…';
+    try {
+      if (!window.crypto || !crypto.subtle) throw new Error('当前页面不是 HTTPS 或 localhost，浏览器不给用加密接口');
+      var room = $('#bc-room').value.trim();
+      var key = $('#bc-key').value;
+      var from = $('#bc-from').value.trim() || '管理员';
+      var text = $('#bc-msg').value;
+      if (!/^[A-Za-z0-9_-]{1,32}$/.test(room)) throw new Error('房间名只能是 1-32 位字母、数字、下划线或连字符');
+      if (!text.trim()) throw new Error('内容不能为空');
+      var roomTag = await sha256hex('yunti/v1\n' + room + '\n' + key);
+      var blob = await sealBroadcast(room, key, text, from);
+      if (blob.length > 512 * 1024) throw new Error('内容太长了（加密后最多 512KB）');
+      var data = await api('/api/admin/broadcast', { roomTag: roomTag, blob: bytesToB64Url(blob) });
+      result.textContent = data.count > 0 ? ('已发给 ' + data.count + ' 个在线连接') : '发出去了，但这个房间里现在没有在线连接';
+      $('#bc-msg').value = '';
+    } catch (err) {
+      result.textContent = err.message;
     }
   });
 
